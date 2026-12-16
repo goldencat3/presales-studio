@@ -1,4 +1,5 @@
 """真实离线入口切换单项、多项与全部，核对客户版网页、PPT、PDF 及原始项目隔离。"""
+import json
 import os
 import re
 from pathlib import Path
@@ -6,6 +7,7 @@ from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
+from openpyxl import load_workbook
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -121,8 +123,68 @@ def run(browser, folder):
     verify(["R02"], "已通过的单项")
     verify(["R01", "R03"], "两项待整改")
     verify(list(titles), "全部需求")
+
+    # 在独立产品入口接收方案，验证项目编号、执行范围和交付文件使用同一个版本。
+    items = [
+        dict(id=f"Q{i}", question=text, answer=text, by="已记录确认", state="已确认", revision=1,
+             priority="必须", standard=text + "样本全部通过", method="抽查" + text + "样本")
+        for i, text in enumerate(["权限同步", "工单关联", "知识检索"])
+    ]
+
+    def accept(version):
+        click("go:home")
+        packet = dict(type="fieldbrief-handoff-2", id="offline-design-A", client="客户项目",
+                      owner="售前负责人", name="服务台 · 验证", demo=True, noExternal=True, items=items,
+                      solution=dict(id="A", name="服务台", version=version, components=["全套产品"],
+                                    summary="内部方案摘要", items=[
+                                        dict(qid=q["id"], approach=q["question"] + "实施说明", risks="内部风险")
+                                        for q in items]))
+        with page.expect_file_chooser() as event:
+            click("handoff")
+        event.value.set_files({"name": "方案.json", "mimeType": "application/json",
+                               "buffer": json.dumps(packet, ensure_ascii=False).encode()})
+        expect(scope).to_contain_text(f"服务台 · 方案 v{version}")
+        submit.click()
+        expect(scope).to_be_hidden()
+        expect(page.locator("main")).to_contain_text("工单关联实施说明")
+        assert page.evaluate("proj().noExternal")
+
+    accept(1)
+    click("report:round")
+    click("report:none")
+    expect(submit).to_be_disabled()
+    scope.locator('[name="req1"]').check()
+    submit.click()
+    expect(page.locator("main")).not_to_contain_text("权限同步")
+    expect(page.locator("main")).to_contain_text("本轮 1 / 3 项")
+    book = load_workbook(download("executionBook", "单项方案", ".xlsx"))
+    assert book.sheetnames == ["执行计划", "R02-功能"]
+    assert book["执行计划"].max_row == 2
+    assert "工单关联实施说明" in next(book["执行计划"].iter_rows(min_row=2, values_only=True))
+    book.close()
+    for result in ["未通过", "通过"]:
+        click("test:1")
+        for key, value in dict(env="验证环境", observed="实测记录" + result, evidence="内部证据").items():
+            scope.locator(f'[name="{key}"]').fill(value)
+        scope.locator('[name="status"]').select_option(result)
+        submit.click()
+        expect(scope).to_be_hidden()
+        expect(page.locator("main")).to_contain_text("本轮 1 / 3 项")
+    click("go:report")
+    expect(report).to_contain_text("所选需求已验证可行")
+    page.evaluate("window.pdfLines.length = 0")
+    check_pdf(download("report:pdf", "服务台", ".pdf"))
+    for text in [report.inner_text(), download("validationReport", "服务台", ".html").read_text(encoding="utf-8"),
+                 read_deck(download("briefing", "服务台", ".pptx")), " ".join(page.evaluate("window.pdfLines"))]:
+        for expected in ["方案 v1", "工单关联实施说明", "抽查工单关联样本", "实测记录通过", "仅选定 1 / 3 项"]:
+            assert expected in text, expected
+        for private in ["内部风险", "内部证据", "全套产品", "内部方案摘要", "权限同步", "知识检索", "实测记录未通过"]:
+            assert private not in text, private
+    accept(2)
+    assert page.evaluate("proj().rows.every(r=>!r.runs.length)")
+    assert page.evaluate("db.projects.some(p=>p.supersededBy===2 && p.rows[1].runs.length===2)")
     assert not errors, errors
-    print("离线报告单选、多选、全选和空选保护通过，网页、PPTX、PDF 均遵循当前范围")
+    print("离线方案分版、单项复测和范围选择通过，Excel、网页、PPTX、PDF 均遵循当前范围")
 
 
 if __name__ == "__main__":

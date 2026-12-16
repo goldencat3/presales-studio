@@ -98,6 +98,11 @@ const ReportPDF = (() => {
     paragraph(safe(p.name, "项目名称待补充"), 23, 31, ink, true);
     y += 3;
     paragraph(safe(p.client, "客户待确认") + "   /   项目负责人 " + safe(p.owner, "待分派"), 11, 17, muted);
+    if (p.solution) {
+      paragraph(Briefing.solutionTitle(p), 11, 18, ink, true);
+      const components = Briefing.products(p);
+      if (components) paragraph("产品与服务　" + components, 10.5, 16, muted);
+    }
     y += 11;
     const summary = wrap(safe(Delivery.conclusion(p)), WIDTH - 32, 15, true);
     const counts = "共 " + p.rows.length + " 项，已通过 " + d.passed + " 项。" + Bridge.remaining(d);
@@ -147,6 +152,9 @@ const ReportPDF = (() => {
         rows.push({s: line, x: L, color: muted, height: 18, size: 10, pad: 0});
       rows[0].verdict = verdict;
       add(safe(r.title), 13, 20, ink, true);
+      const item = Bridge.planItem(p, r);
+      if (item) add(safe(item.approach), 10.5, 16, ink, false, "实施方式", 3);
+      if (p.solution) add(Briefing.method(r), 10.5, 16, ink, false, "验证方法", 2);
       add(safe(r.standard, "验收条件待确认"), 10.5, 16, ink, false, "验收条件", 3);
       const extra = Bridge.extraThreshold(r);
       if (extra) add(safe(extra), 10.5, 16, ink, false, "数值门槛", 2);

@@ -9,9 +9,17 @@ const Catalog = (() => {
     description: ["适用场景", "说明", "描述", "理由", "适用场景/理由"],
     requires: ["依赖编号", "依赖", "依赖ID"],
     excludes: ["互斥编号", "互斥", "互斥ID"],
+    feature: ["功能说明", "功能描述", "主要功能", "功能", "服务内容"],
+    boundary: ["技术边界", "能力边界", "限制", "限制条件", "使用限制"],
+    source: ["来源", "出处", "来源链接", "参考资料", "资料链接", "产品网址", "URL"],
+    quote: ["来源摘录", "原文摘录", "引文"],
   };
   const keys = Object.keys(columns);
-  const headers = Object.freeze(keys.map((key) => columns[key][0]));
+  const extra = ["feature", "boundary", "source", "quote"];
+  // 旧模板的八列和原有目录对象仍然有效。对外下载时使用扩展模板。
+  const legacy = keys.filter((k) => !extra.includes(k));
+  const headers = Object.freeze(legacy.map((key) => columns[key][0]));
+  const extendedHeaders = Object.freeze(keys.map((key) => columns[key][0]));
   const limit = 100;
   const validText = (s) => typeof s === "string" && !!s && s.trim() === s;
 
@@ -26,6 +34,11 @@ const Catalog = (() => {
       if (map.has(id)) throw Error("目录编号重复，请检查 " + id);
       for (const k of ["name", "line", "description"])
         if (!validText(item[k])) throw Error(id + " 请填写" + columns[k][0]);
+      for (const k of extra) {
+        if (item[k] === undefined || item[k] === "") continue;
+        if (!validText(item[k]) || item[k].length > 4000)
+          throw Error(id + " 的" + columns[k][0] + "应为不超过 4000 字的文本");
+      }
       if (!["产品", "服务"].includes(item.type))
         throw Error(id + " 的类型请填写“产品”或“服务”");
       for (const k of ["capabilities", "requires", "excludes"]) {
@@ -120,7 +133,7 @@ const Catalog = (() => {
       const aliases = [k, ...columns[k]].map(normalize);
       const indices = names.flatMap((name, i) => aliases.includes(name) ? [i] : []);
       if (indices.length > 1) throw Error("表头重复，请只保留一列" + columns[k][0]);
-      if (!indices.length && !["requires", "excludes"].includes(k))
+      if (!indices.length && !["requires", "excludes", ...extra].includes(k))
         throw Error("目录缺少“" + columns[k][0] + "”列，请参照模板填写");
       return [k, indices[0]];
     }));
@@ -145,6 +158,7 @@ const Catalog = (() => {
       if (row.length > width || (sep === "," && row.length !== width))
         throw Error("第 " + line + " 行列数与表头不同，含逗号的说明请用双引号包围");
       const item = Object.fromEntries(keys.map((k) => [k, row[index[k]] || ""]));
+      for (const k of extra) if (!item[k]) delete item[k];
       for (const k of ["capabilities", "requires", "excludes"])
         item[k] = item[k] ? item[k].split(/[|｜]/).map((v) => v.trim()) : [];
       items.push(item);
@@ -153,27 +167,33 @@ const Catalog = (() => {
     return validate(items);
   }
 
-  function rows(items) {
-    return [headers.slice(), ...validate(items).map((item) =>
-      keys.map((k) => Array.isArray(item[k]) ? item[k].join("|") : item[k]),
-    )];
+  const cells = (item, fields = keys) =>
+    fields.map((k) => Array.isArray(item[k]) ? item[k].join("|") : item[k] || "");
+  function rows(items, full = false) {
+    validate(items);
+    const extended = full || items.some(i => extra.some(k => i[k]));
+    return [(extended ? extendedHeaders : headers).slice(),
+      ...items.map((item) => cells(item, extended ? keys : legacy))];
+  }
+  function same(a, b) {
+    return !!a && !!b && JSON.stringify(cells(a)) === JSON.stringify(cells(b));
   }
 
   // 两个虚构交付组合的范围不同。名称、覆盖与依赖均为演练假设。
   function demo() {
     return parse([
-      headers.join(","),
-      "BL-BASE,知识检索基础包（演练）,百炼,产品,混合检索|重排序,模拟方案含故障码与口语检索、候选结果重排，效果需实测。,,AZ-BASE",
-      "AZ-BASE,企业搜索基础包（演练）,Azure,产品,混合检索|检索筛选,模拟方案按产品型号筛选手册，本次报价范围未包含重排序。,,BL-BASE",
-      "BL-IMPL,知识库实施服务,百炼,服务,实施周期|检索筛选|成本预算,演练交付按型号配置筛选规则，估算上线工期和使用成本。,BL-BASE,AZ-IMPL",
-      "AZ-IMPL,搜索集成实施服务,Azure,服务,实施周期|系统集成|性能容量,演练交付将搜索接入客服系统，并用样本估算并发容量。,AZ-BASE,BL-IMPL",
-      "DOC,文档治理服务,通用,服务,导入限制|数据迁移,演练交付核对文档大小与格式，清理旧手册并抽检迁移结果。,,",
-      "GOV,访问控制实施服务,通用,服务,权限边界|合规审计,演练交付梳理代理商和内部员工的资料范围，测试检索与引用权限并留存审计记录。,,",
-      "OPS,运维支持服务,通用,服务,运维支持|性能容量|可用性,演练交付制定告警、扩容与恢复演习计划，实际服务等级需另行确认。,,",
-      "TRAIN,客服培训服务,通用,服务,用户培训,演练交付面向客服讲解提问方式、核对引用和反馈错误的流程。,,",
+      extendedHeaders.join(","),
+      "BL-BASE,知识检索基础包（演练）,百炼,产品,混合检索|重排序,客服用故障码或口语查找维修手册（演练）。,,AZ-BASE,检索手册并重新排列候选结果。,检索效果需实测，权限配置另行实施。,模拟产品目录,",
+      "AZ-BASE,企业搜索基础包（演练）,Azure,产品,混合检索|检索筛选,同类设备的不同型号需要分别查手册（演练）。,,BL-BASE,按关键词和设备型号筛选技术资料。,本次模拟报价未包含重排序服务。,模拟产品目录,",
+      "BL-IMPL,知识库实施服务,百炼,服务,实施周期|检索筛选|成本预算,新建维修知识库并测算项目预算（演练）。,BL-BASE,AZ-IMPL,配置型号筛选规则，估算工期和费用。,依赖基础包，工期和成本需按实际数据复核。,模拟服务清单,",
+      "AZ-IMPL,搜索集成实施服务,Azure,服务,实施周期|系统集成|性能容量,在现有客服系统内查询手册（演练）。,AZ-BASE,BL-IMPL,对接客服系统，用样本估算并发容量。,需确认接口权限，样本估算不能替代负载测试。,模拟服务清单,",
+      "DOC,文档治理服务,通用,服务,导入限制|数据迁移,迁移旧版维修手册（演练）。,,,核对文档大小与格式，清理旧资料并抽查结果。,扫描件识别与人工纠错需单独评估。,模拟服务清单,",
+      "GOV,访问控制实施服务,通用,服务,权限边界|合规审计,代理商和内部员工共用知识库（演练）。,,,划分访问范围，测试检索及引用权限并留存审计记录。,需提供角色和授权样本，实际隔离效果单独验收。,模拟服务清单,",
+      "OPS,运维支持服务,通用,服务,运维支持|性能容量|可用性,客服高峰前扩容和故障演练（模拟）。,,,制定告警、扩容和恢复演习计划。,响应时限及服务等级需另行约定。,模拟服务清单,",
+      "TRAIN,客服培训服务,通用,服务,用户培训,一线客服首次使用问答系统（演练）。,,,讲解提问方式、核对引用和反馈错误的流程。,仅含操作培训，知识内容维护另行安排。,模拟服务清单,",
     ].join("\n"));
   }
 
-  return Object.freeze({ parse, validate, headers, rows, demo });
+  return Object.freeze({ parse, validate, headers, rows, demo, same, limit });
 })();
 if (typeof module !== "undefined") module.exports = Catalog;

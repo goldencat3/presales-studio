@@ -139,3 +139,19 @@ test("空选区、编码失败或过大报告会提示，失败后释放画布",
   p.rows[0].standard = "条".repeat(260000);
   await assert.rejects(file(p), /分批/);
 });
+
+test("PDF 按方案版本标识范围、实施方式与验证方法，部分验证不带完整清单或其他项", async () => {
+  const { p, file, text } = fixture();
+  const r = p.rows[1];
+  r.qid = "Q2";
+  r.method = "使用授权账号复查";
+  Object.assign(p, {
+    rows:[r], partial:true, scopeLabel:"仅选定 1 / 8 项",
+    solution:{version:6,name:"门户迁移方案",components:["全量组件"],summary:"内部背景",
+      items:[{qid:"Q1",approach:"外部工单"}, {qid:"Q2",approach:"统一登录",risks:"内部风险"}]},
+  });
+  await file(p);
+  for (const required of ["方案 v6","门户迁移方案","仅选定 1 / 8 项","实施方式","统一登录","验证方法","使用授权账号复查"])
+    assert.ok(text().includes(required),required);
+  assert.doesNotMatch(text(), /全量组件|内部背景|内部风险|外部工单|R01/);
+});

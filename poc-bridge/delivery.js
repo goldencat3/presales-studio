@@ -30,10 +30,11 @@ const Delivery = (() => {
   })[Bridge.status(r)] || "待验证";
   function conclusion(p) {
     const d = Bridge.decision(p);
-    if (!p.partial || !p.rows.length) return d.headline;
-    if (!d.open.length) return "所选需求已验证可行";
-    if (d.open.some(r=>Bridge.status(r)==="未通过")) return "所选需求尚未全部达标";
-    return "所选需求仍需验证";
+    if ((!p.partial && !p.solution) || !p.rows.length) return d.headline;
+    const scope = p.partial ? "所选需求" : "本版方案";
+    if (!d.open.length) return scope + "已验证可行";
+    if (d.open.some(r=>Bridge.status(r)==="未通过")) return scope + "尚未全部达标";
+    return scope + "仍需验证";
   }
   function measurement(t) {
     const m = t.result, k = t.ranking;
@@ -49,19 +50,25 @@ const Delivery = (() => {
       const t = status === "待澄清" ? null : r.runs.findLast(x => x.ver === r.ver);
       const ref = t ? " · 第 " + (r.runs.indexOf(t) + 1) + " 轮" : "";
       const detail = t ? measurement(t) : status === "待澄清" ? "需先与客户确认条件，暂不采用已有结果。" : "本版本尚未执行。";
+      const item = Bridge.planItem(p, r);
       const next = status === "通过" ? "" : '<p class="doc-meta">下一步　' +
         clean(r.plan, ({"待澄清":"核对标准并请客户确认。","待核查":"补齐样本或证据。","未通过":"安排整改并按本版条件复测。"})[status] || "按约定方法执行测试。") +
         '　' + clean(r.owner, "待分派") + ' · ' + clean(r.due, "待排期") + '</p>';
       return `<div class="doc-row">
         <div><div class="doc-meta">${clean(r.key)} · v${h(r.ver)}${ref}</div><b>${clean(r.title)}</b><p class="doc-meta">${clean(r.priority)} · ${clean(r.type)}</p></div>
-        <div><p>${clean(r.standard, "验收条件待确认")}</p>
+        <div>${item ? '<p>实施方式　' + clean(item.approach) + '</p>' : ""}
+        ${p.solution ? '<p>验证方法　' + h(Briefing.method(r)) + '</p>' : ""}
+        <p>验收条件　${clean(r.standard, "验收条件待确认")}</p>
         ${!extra ? "" : '<p class="doc-meta">判定标准　' + clean(extra) + '</p>'}
         <p>${h(detail)}</p>${t ? '<p class="doc-meta">环境　' + clean(t.env, "未注明") + '　' + localDate(t.at) + '</p>' : ""}${next}</div>
         <strong class="${status === "通过" ? "" : "doc-open"}">${h(verdict(r))}</strong></div>`;
     }).join("");
     const count = p.rows.length;
+    const components = Briefing.products(p);
     return `<section class="poc-doc"><div class="doc-tag">PoC 验证报告　 /　 ${state}</div>
       <h2>${clean(p.name)}</h2><p class="doc-meta">${clean(p.client)}　·　项目负责人 ${clean(p.owner)}　·　${h(day())}</p>
+      ${p.solution ? '<p><b>' + h(Briefing.solutionTitle(p)) + '</b></p>' : ""}
+      ${components ? '<p class="doc-meta">产品与服务　' + h(components) + '</p>' : ""}
       <div class="doc-summary"><b>${h(conclusion(p))}</b><p>${clean(p.scopeLabel,"全部 " + count + " 项")}，已通过 ${d.passed} 项。${Bridge.remaining(d)}${p.partial ? "本次结论仅适用于所选需求，不代表整个项目。" : ""}</p></div>
       ${p.aiSummary ? '<h3>验证摘要</h3><p>' + clean(p.aiSummary) + '</p><small class="doc-meta">AI 辅助整理，经编写人选用</small>' : ""}
       <h3>逐项可行性判断</h3>

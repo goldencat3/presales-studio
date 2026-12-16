@@ -14,6 +14,7 @@ const Bridge = (() => {
     r.type === "检索" ? "导入搜索结果" : r.runs.length ? "登记复测结果" : "登记实测结果";
   const blank = (v) => ({
     id: uid(),
+    ...(v.demo ? {} : { noExternal: true }),
     ...v,
     rows: [],
     docs: [],
@@ -22,6 +23,45 @@ const Bridge = (() => {
     advice: [],
     log: [],
   });
+  const planItem = (p, r) => p.solution?.items.find(item => item.qid === r.qid);
+  const solutionLabel = (p) => p.solution.name + " · 方案 v" + p.solution.version +
+    (p.supersededBy ? "（历史版本，已有 v" + p.supersededBy + "）" : "");
+  function solutionIntro(p, partial = false) {
+    if (!p.solution) return "";
+    const {components, summary} = p.solution;
+    return panel(solutionLabel(p), '<div class="pad stack">' +
+      (partial ? "<small>仅展示所选需求的实施方式，完整方案请查看项目概览。</small>" :
+        "<b>" + h(components.join("、")) + "</b>" + (summary ? "<p>" + h(summary) + "</p>" : "")) +
+      (p.supersededBy ? note("历史验证结果只适用于本版，请在项目列表切换到新版继续验证。", "amber") : "") +
+      "</div>");
+  }
+  function implementation(p, r) {
+    const item = planItem(p, r);
+    if (!item) return "";
+    return "<div><b>实施方式</b><p>" + h(item.approach) + "</p>" +
+      (item.risks ? "<small>需核对　" + h(item.risks) + "</small>" : "") + "</div>";
+  }
+  const planColumns = (p, r) => {
+    if (!p.solution) return [];
+    if (!r) return ["方案", "方案版本", "实施方式"];
+    const item = planItem(p, r);
+    return [p.solution.name, p.solution.version, item?.approach || "本地补充"];
+  };
+  // 执行范围仅在当前会话内生效。用项目与需求编号关联，以便登记结果后保留本轮选择。
+  const rounds = new Map();
+  function roundRows(p) {
+    const keys = rounds.get(p.id);
+    if (!keys) return p.rows;
+    const rows = p.rows.filter(r => keys.has(r.key));
+    if (!rows.length) throw Error("本轮需求已移除，请重新载入项目。");
+    return rows;
+  }
+  function selectRound(p, rows) {
+    if (!rows.length || rows.some(r => !p.rows.includes(r)) || new Set(rows).size !== rows.length)
+      throw Error("请至少选择一项本项目的需求。");
+    if (rows.length === p.rows.length) rounds.delete(p.id);
+    else rounds.set(p.id, new Set(rows.map(r => r.key)));
+  }
   const newRow = (v, p) => ({
     key: "R" + String(p.rows.length + 1).padStart(2, "0"),
     title: "",
@@ -262,6 +302,15 @@ const Bridge = (() => {
       !p.rows.every((r) => Array.isArray(r.runs) && r.key && r.title)
     )
       throw Error("无效验证项目");
+    if (new Set(p.rows.map(r => r.key)).size !== p.rows.length) throw Error("需求编号重复");
+    if (p.solution !== undefined) {
+      if (typeof p.transfer !== "string" || !p.transfer ||
+          p.rows.some(r => r.qid && (typeof r.qid !== "string" || !r.imported?.confirmed)))
+        throw Error("方案缺少交接来源或确认记录");
+      Handoff.solutionSnapshot(p.solution, p.rows);
+      if (p.supersededBy !== undefined && (!Handoff.validRevision(p.supersededBy) || p.supersededBy <= p.solution.version))
+        throw Error("方案版本无效");
+    }
     const qids = new Set();
     for (const r of p.rows) {
       if (r.qid && qids.has(r.qid)) throw Error("交接单访谈编号重复");
@@ -392,12 +441,12 @@ const Bridge = (() => {
       );
   function standardsGrid(p, rows) {
     return table(
-      ["需求 / 客户原话", "通过标准", "优先级", "客户确认", "验证状态", ""],
+      [p.solution ? "需求 / 实施方式" : "需求 / 客户原话", "通过标准", "优先级", "客户确认", "验证状态", ""],
       rows.map((r) => {
         const i = p.rows.indexOf(r);
         return tr(
           "detail:" + i,
-          `<div class="maincell"><b><span class="mono">${h(r.key)}</span>　${h(r.title)}</b><small>${h(cut(r.raw, 55))}</small></div>`,
+          `<div class="maincell"><b><span class="mono">${h(r.key)}</span>　${h(r.title)}</b><small>${h(cut(planItem(p, r)?.approach || r.raw, 55))}</small></div>`,
           `<div class="maincell">${h(r.standard || "待补充")}<small>${h(testName(r))} · v${h(r.ver)}</small></div>`,
           chip(r.priority, r.priority === "必须" ? "blue" : "gray"),
           status(r) === "待澄清" ? chip("待确认", "amber") : h(cut(r.confirmed, 22)),
@@ -657,13 +706,13 @@ const Bridge = (() => {
     };
   }
 
-  function executionBook(p, rows = p.rows) {
+  function executionBook(p, rows = roundRows(p)) {
     if (!rows.length) throw Error("请先建立验收范围");
     const forms = [];
     const plan = {
       name: "执行计划",
       rows: [
-        ["编号", "验收版本", "优先级", "任务", "状态", "负责人", "期限", "下一步", "验收条件", "执行步骤", "需留证据", "跟进安排", "回填表", "项目", "资料属性"],
+        ["编号", "验收版本", "优先级", "任务", "状态", "负责人", "期限", "下一步", "验收条件", "执行步骤", "需留证据", "跟进安排", "回填表", "项目", "资料属性", ...planColumns(p)],
         ...rows.map((r) => {
           const step = task(r);
           const form = step.header && resultSheet(p, r);
@@ -672,6 +721,7 @@ const Bridge = (() => {
             r.key, r.ver, r.priority, r.title, status(r), r.owner, r.due,
             step.action, r.standard, step.how, step.evidence, r.plan || "",
             form?.name || "—", p.client + " · " + p.name, p.demo ? "合成演练" : "项目工作底稿",
+            ...planColumns(p, r),
           ];
         }),
       ],
@@ -729,6 +779,7 @@ const Bridge = (() => {
     return panel(r.key + " · " + r.title,
       `<div class="pad stack">
         ${row(chip(r.priority, blocked(r) ? "red" : "gray"), chip(testName(r), "blue"), h(r.owner), chip("截止 " + r.due, due(r) ? "red" : "gray"))}
+        ${implementation(p, r)}
         <div><b>通过标准</b><p>${h(r.standard || r.raw)}</p>${r.type === "功能" ? "" : "<small>" + h(displays(r)) + "</small>"}</div>
         ${last?.observed ? note("上轮结果　" + last.observed, "amber") : ""}
         ${r.plan ? "<p><b>下一步　</b>" + h(r.plan) + "</p>" : ""}
@@ -738,9 +789,9 @@ const Bridge = (() => {
       </div>`, stateTag(r));
   }
 
-  function passedGrid(p) {
+  function passedGrid(p, rows) {
     return table(["已通过的需求", "最近一次验证", "实测结果", "证据位置", ""],
-      p.rows.filter(r => status(r) === "通过").map((r) => {
+      rows.filter(r => status(r) === "通过").map((r) => {
         const run = execution(r), i = p.rows.indexOf(r);
         return tr("detail:" + i,
           "<b>" + h(r.key + "　" + r.title) + "</b><small>" + h(testName(r)) + "</small>",
@@ -751,20 +802,22 @@ const Bridge = (() => {
   }
 
   function executePanel(p) {
-    const { pending, passed } = decision(p);
+    const rows = roundRows(p), partial = rows.length < p.rows.length;
+    const { pending, passed } = decision({rows});
     const head = base(
       "执行与复测",
-      p.name + " · " + pending.length + " 项必须条件待解决，" + passed + " 项已通过。",
+      p.name + " · 本轮 " + rows.length + " / " + p.rows.length + " 项，" + pending.length + " 项必须条件待解决，" + passed + " 项已通过。",
       row(
-        ...(p.rows.length ? [btn("导出计划与回填表", "executionBook", "primary", "sheet")] : []),
+        ...(p.rows.length ? [btn("选择本轮需求", "report:round", "light", "clipboard-list"),
+          btn("导出计划与回填表", "executionBook", "primary", "sheet")] : []),
         btn("查看验证报告", "go:report", "", "arrow-right"),
       ),
-    );
+    ) + solutionIntro(p, partial);
     if (!p.rows.length)
       return head + panel("先确定本次要验证什么",
         `<div class="pad stack"><p>列出客户要求，和客户确认通过标准，安排负责人和期限。</p>${btn("制定验收标准", "go:req", "primary", "arrow-right")}</div>`);
     // 每条需求只存在一个当前状态。切换筛选仅改变视图，不另存一份问题清单。
-    const queue = active(p);
+    const queue = active({rows});
     const stages = [
       ["待办", "全部待办", queue.length],
       ...[["待澄清", "待澄清"], ["待验证", "待验证"], ["未通过", "需整改"], ["待核查", "待核查"]]
@@ -775,7 +828,7 @@ const Bridge = (() => {
     const visible = current === "待办" ? queue : queue.filter(r => status(r) === current);
     const tabs = panel("", tabbar(stages, current) +
       '<div class="pad"><small>在测试环境完成操作后，直接登记结果或导入数据。也可把 Excel 计划发给测试同事，再逐项导入回填表。通过后自动移出待办。</small></div>');
-    if (current === "通过") return head + tabs + (passed ? panel("", passedGrid(p)) : empty("暂时没有通过的需求。"));
+    if (current === "通过") return head + tabs + (passed ? panel("", passedGrid(p, rows)) : empty("暂时没有通过的需求。"));
     return head + tabs + (visible.length
       ? '<div class="cards">' + visible.map(r => taskCard(p, r)).join("") + "</div>"
       : empty("没有符合筛选条件的待办。"));
@@ -796,6 +849,7 @@ const Bridge = (() => {
         ) +
         hero(p) +
         stats(p) +
+        solutionIntro(p) +
         panel("怎样完成一次 PoC",
           '<div class="pad stack">' + row(
             btn("1　确认验收标准", "go:req", "light", "clipboard-list"),
@@ -814,7 +868,8 @@ const Bridge = (() => {
       return (
         base(
           "验收标准",
-          "逐条核对客户原话、通过标准和确认人。点击需求查看详情或改为响应速度、搜索结果测试。",
+          (p.solution ? "逐条核对实施方式、验收条件和验证方法。" : "逐条核对客户原话、通过标准和确认人。") +
+            "点击需求查看详情或改为响应速度、搜索结果测试。",
           row(
             btn("整理会议纪要", "parse", "", "file-input"),
             btn("新增需求", "edit:new", "primary", "plus"),
@@ -902,7 +957,7 @@ const Bridge = (() => {
           [
             "编号",
             "主题",
-            "原话",
+            p.solution ? "需求摘要" : "原话",
             "来源",
             "引用条款",
             "确认人",
@@ -916,6 +971,7 @@ const Bridge = (() => {
             "关联访谈",
             "澄清提示",
             "当前计算门槛",
+            ...planColumns(p), ...(p.solution ? ["需核对"] : []),
           ],
           ...p.rows.map((r) => [
             r.key,
@@ -934,6 +990,7 @@ const Bridge = (() => {
             interviewTag(r),
             r.reviewNote || "",
             r.type === "功能" ? "" : displays(r),
+            ...planColumns(p, r), ...(p.solution ? [planItem(p, r)?.risks || ""] : []),
           ]),
         ],
       },
@@ -1028,6 +1085,7 @@ const Bridge = (() => {
     const d = decision(p);
     return [
       "# " + p.client + " · " + p.name,
+      ...(p.solution ? [solutionLabel(p), "产品与服务　" + p.solution.components.join("、"), p.solution.summary] : []),
       (p.demo ? "合成演练 · " : "") +
         d.headline +
         "　通过 " +
@@ -1050,7 +1108,8 @@ const Bridge = (() => {
         [
           "### " + r.key + " " + r.title + " ｜ " + status(r) + " ｜ v" + r.ver,
           "优先级　" + r.priority + (r.qid ? "　关联访谈 " + interviewTag(r) : ""),
-          "原话　" + r.raw,
+          (planItem(p, r) ? "需求摘要　" : "原话　") + r.raw,
+          ...(planItem(p, r) ? ["实施方式　" + planItem(p, r).approach, "需核对　" + planItem(p, r).risks] : []),
           "来源　" + r.source + "　确认人　" + (r.confirmed || "待确认"),
           "能力依据　" + basis(r, p),
           "验收　" + r.standard,
@@ -1114,7 +1173,7 @@ const Bridge = (() => {
     modal(
       r.key + " · " + testName(r) + "标准",
       input("需求名称", "title", r.title, /[\r\n]/.test(r.title) ? "area" : "text") +
-        input("客户原话", "raw", r.raw, "area") +
+        input(planItem(p, r) ? "需求摘要" : "客户原话", "raw", r.raw, "area") + implementation(p, r) +
         columns(
           input("依据及位置", "source", r.source, /[\r\n]/.test(r.source) ? "area" : "text"),
           opt("确认人及确认记录 · 留空则待澄清", "confirmed", r.confirmed),
@@ -1321,15 +1380,17 @@ const Bridge = (() => {
   }
 
   function handoff(j) {
-    const incoming = Handoff.read(j);
+    const { incoming, solution, existing, previous } = Handoff.prepare(db.projects, j);
     const n = incoming.filter((r) => r.confirmed).length;
-    const position = db.projects.findIndex((p) => p.transfer === j.id);
-    if (position >= 0) {
-      const existing = db.projects[position];
-      const diff = Handoff.review(existing, incoming);
+    if (existing) {
+      const position = db.projects.indexOf(existing);
+      const diff = solution ? [] : Handoff.review(existing, incoming);
       if (!diff.length) {
+        const page = solution ? "execute" : "req";
+        if (j.noExternal && !existing.noExternal)
+          return change("已按交接单限制外部 AI", (_, d) => { d.projects[position].noExternal = true; }, page, position);
         index = position;
-        go("req");
+        go(page);
         toast("已有对应项目，当前没有变更");
         return;
       }
@@ -1348,7 +1409,10 @@ const Bridge = (() => {
           const ids = changes.map(({ next }) => interviewTag(next) + " " + next.priority);
           return change(
             "接收访谈变更 " + changes.length + " 条 · " + cut(ids.join("、"), 200),
-            (_, d) => Handoff.apply(d.projects[position], changes, newRow),
+            (_, d) => {
+              Handoff.apply(d.projects[position], changes, newRow);
+              if (j.noExternal) d.projects[position].noExternal = true;
+            },
             "req",
             position,
           );
@@ -1380,13 +1444,17 @@ const Bridge = (() => {
       note(
         n + " 条已确认，另有 " + (incoming.length - n) + " 条待澄清。不会自动判为通过。",
       ) +
-        commonProject(j) +
+        (j.noExternal ? note("本项目沿用 Fieldbrief 的隐私设置，限制外部 AI。") : "") +
+        (previous ? note("将建立新版验证项目。此前的结果留在 v" + previous.solution.version + "，新版需重新验证。", "amber") : "") +
+        solutionIntro({solution}) +
+        commonProject(solution ? {...j, name: String(j.name || solution.name).slice(0, 59) + " · v" + solution.version} : j) +
         incoming.map((r) =>
-          `<article>${row(chip(r.confirmed ? "已确认" : "待澄清"), chip(r.priority), h(interviewTag(r)))}<b>${h(r.interviewQuestion)}</b>${r.raw === r.interviewQuestion ? "" : "<p>" + h(r.raw) + "</p>"}<small>验收条件　${h(r.standard || "待补充")}</small>${r.method ? "<small>验证方法　" + h(r.method) + "</small>" : ""}</article>`,
+          `<article>${row(chip(r.confirmed ? "已确认" : "待澄清"), chip(r.priority), h(interviewTag(r)))}<b>${h(r.interviewQuestion)}</b>${r.raw === r.interviewQuestion ? "" : "<p>" + h(r.raw) + "</p>"}${implementation({solution}, r)}<small>验收条件　${h(r.standard || "待补充")}</small>${r.method ? "<small>验证方法　" + h(r.method) + "</small>" : ""}</article>`,
         ).join(""),
       "建立项目",
       (v) => {
-        const project = blank({ ...v, transfer: j.id, demo: !!j.demo });
+        const project = blank({ ...v, transfer: j.id, demo: !!j.demo, noExternal: !!j.noExternal,
+          ...(solution ? {solution} : {}) });
         incoming.forEach((r, i) => {
           if (j.items[i].protocol === "retrieval-v1" && j.demo && r.confirmed) {
             r.type = "检索";
@@ -1394,6 +1462,12 @@ const Bridge = (() => {
           }
           project.rows.push(newRow(r, project));
         });
+        if (solution) return change("接收方案 " + solutionLabel(project), (_, draft) => {
+          for (const old of draft.projects) {
+            if (old.transfer === j.id) old.supersededBy = solution.version;
+          }
+          draft.projects.push(project);
+        }, "execute", db.projects.length);
         return addProject(
           project,
           "接收调研交接单",
@@ -1432,7 +1506,7 @@ const Bridge = (() => {
         return modal(
           "新建验证项目",
           commonProject() +
-            note("创建后可从纪要提取需求，也可添加功能、响应速度或搜索结果测试。") +
+            note("新项目默认限制外部 AI，可在侧栏「资料隐私」调整。创建后可从纪要提取需求，也可添加功能、响应速度或搜索结果测试。") +
             btn("从调研交接单建立", "handoff", "", "file-input"),
           "创建项目",
           (v) => addProject(blank(v)),
@@ -1451,7 +1525,8 @@ const Bridge = (() => {
           r.key + "　" + r.title,
           row(stateTag(r), chip("v" + r.ver), h(r.owner), h(r.due), h(interviewTag(r))) +
             (r.reviewNote ? note(r.reviewNote, "amber") : "") +
-            `<div><h3>客户原话</h3><blockquote>${h(r.raw)}</blockquote><small>${h(r.source)}　${h(r.confirmed || "待确认")}</small></div><div><h3>验收条件</h3>${h(r.standard)}<small>${h(r.type !== "功能" ? displays(r) : "")}</small></div>` +
+            `<div><h3>${planItem(p, r) ? "需求摘要" : "客户原话"}</h3><blockquote>${h(r.raw)}</blockquote><small>${h(r.source)}　${h(r.confirmed || "待确认")}</small></div><div><h3>验收条件</h3>${h(r.standard)}<small>${h(r.type !== "功能" ? displays(r) : "")}</small></div>` +
+            implementation(p, r) +
             (r.method ? note("验证方法　" + r.method) : "") +
             row(
               ...(status(r) === "待澄清" ? [btn("确认验收标准", "edit:" + x, "primary", "pencil")] :
@@ -1491,7 +1566,7 @@ const Bridge = (() => {
       case "executionBook":
         return save(
           p.name + (r ? "-" + r.key : "") + "-PoC执行计划.xlsx",
-          OfficeIO.xlsx(executionBook(p, r ? [r] : p.rows)),
+          OfficeIO.xlsx(executionBook(p, r ? [r] : roundRows(p))),
         );
       case "loadResult":
         return pick(".xlsx", (text, name) => {
@@ -1730,6 +1805,9 @@ const Bridge = (() => {
     act,
     request,
     sheets,
+    planItem,
+    roundRows,
+    selectRound,
     executionBook,
     readResult,
     report,

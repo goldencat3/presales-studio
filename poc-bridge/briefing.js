@@ -9,8 +9,18 @@ const Briefing = (() => {
     // 对可能粘贴到可见字段的凭证、连接串和内部路径，整段隐藏，避免只遮住前缀。
     if (/(:\/\/|www\.|\/Users\/|\/home\/|[A-Z]:\\|(?:Bearer|Basic)\s+\S+|sk-[\w-]{8,}|AKIA[A-Z0-9]{16}|PRIVATE KEY|(?:api[ _-]?key|access[ _-]?key|secret|password|token|authorization|cookie|密码|密钥|令牌|口令)\s*["']?\s*[=:：]\s*\S+)/i.test(s))
       return "内容已隐藏";
-    return s || fallback;
+    return s.replace(/[\w.+-]{1,64}@[\w.-]{1,253}\.[a-z]{2,}/gi, "〔邮箱〕")
+      .replace(/\b\d{17}[\dXx]\b/g, "〔证件号〕")
+      .replace(/(?:\+?86[- ]?)?\b1[3-9]\d[- ]?\d{4}[- ]?\d{4}\b/g, "〔手机号〕") || fallback;
   };
+  const solutionTitle = p => "方案 v" + p.solution.version +
+    (p.supersededBy ? "（历史版本，已有 v" + p.supersededBy + "）" : "") + " · " + safe(p.solution.name);
+  const products = p => p.solution && !p.partial ? p.solution.components.map(s=>safe(s)).join("、") : "";
+  const method = r => safe(r.method, {
+    "性能":"采集同等负载下的请求明细，统计响应耗时、错误率和样本量。",
+    "检索":"逐题比对命中结果与禁用清单，统计命中率和越权题数。",
+    "功能":"按验收条件执行操作，人工核对并记录实际结果。",
+  }[r.type]);
   // 按字宽裁切，保留完整 Unicode 码点，控制预览和 PowerPoint 的行长。
   function fit(s, max) {
     let used = 0, out = "";
@@ -66,7 +76,7 @@ const Briefing = (() => {
     const d = Bridge.decision(p), rows = p.rows, pages = [];
     const badge = p.demo ? "合成演练  ·  不用于客户签收" : p.sign ? "内部已复核  ·  待客户签收" : "草稿  ·  待内部复核与客户签收";
     const label = badge + (p.scopeLabel ? "  ·  " + field(p.scopeLabel, 14) : "");
-    const recommendation = p.partial ? Delivery.conclusion(p) : d.headline;
+    const recommendation = typeof Delivery !== "undefined" ? Delivery.conclusion(p) : d.headline;
     function page(title, subtitle, items, kind = "list") {
       const lines = items.map((i) => [i.head, i.status, i.detail, i.note].filter(Boolean).join("  ·  "));
       pages.push({title, subtitle, lines, label, kind, items});
@@ -85,7 +95,8 @@ const Briefing = (() => {
     const first = d.pending[0] || d.open[0];
     const focus = first ? "优先处理  " + field(first.key, 8) + "  " + field(first.title, 19) + "  ·  " + field(first.owner, 8, "待分派") : "";
     const must = rows.filter((r) => r.priority === "必须").length;
-    page(field(p.name, 22, "未命名项目"), field(p.client, 20, "客户待定") + "    /    项目负责人  " + field(p.owner, 12, "待指定"), [
+    page(field(p.name, 22, "未命名项目"), p.solution ? fit(solutionTitle(p), 49) :
+      field(p.client, 20, "客户待定") + "    /    项目负责人  " + field(p.owner, 12, "待指定"), [
       {head: recommendation, detail: todo, note: focus},
       {head: "已通过  " + d.passed + " / " + rows.length, detail: "必须项待处理  " + d.pending.length + " / " + must + "    ·    建议项待处理  " + (d.open.length - d.pending.length)},
     ], "cover");
@@ -101,6 +112,15 @@ const Briefing = (() => {
       section("验证摘要", "AI 辅助整理，经报告编写人选用。每项结论以实测记录为准。", blocks);
     }
     const outcome = r => typeof Delivery === "undefined" ? state(r) : Delivery.verdict(r);
+    if (p.solution) {
+      const components = products(p);
+      section("实施方式与验证方法", components ? "产品与服务    " + fit(components, 42)
+        : "仅列出本次验证的需求。范围外的能力需要另行验证。", rows.map(r => ({
+        head:name(r), status:priority(r),
+        detail:"实施方式    " + field(Bridge.planItem(p, r)?.approach, 42, "本地补充需求，未关联原方案"),
+        note:"验证方法    " + fit(method(r), 42),
+      })));
+    }
     const access = r => /权限|隔离|越权|访问控制|撤权|无权|鉴权|拒绝访问/.test([r.title, r.topic, r.standard].join(" "));
     const functional = rows.filter(r=>r.type === "功能");
     function evidence(r) {
@@ -242,5 +262,5 @@ const Briefing = (() => {
     add("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' + types.join("") + '</Types>');
     return OfficeIO.zipBlob(parts, mime);
   }
-  return { slides, pptx, safe };
+  return { slides, pptx, safe, solutionTitle, products, method };
 })();

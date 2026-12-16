@@ -254,8 +254,8 @@ function render() {
   $("#app").innerHTML =
     `<aside class="sidebar"><div class="brand">${logo()}</div>
  <button class="switch" data-a="projects"><small>当前项目　${p.demo ? "演练" : ""}</small><b>${h(p.name)}</b>${icon("chevrons-up-down", 15)}</button>
- <small class="group">${app.id === "bridge" ? "验证管理" : "调研管理"}</small>${buttons}
- <div class="sideend">${btn("AI 模型设置", "model:open", "nav", "sparkles")}${suite ? btn(app.id === "bridge" ? "进入 Fieldbrief" : "进入 PoC Bridge", "other", "nav", "arrow-right-left") : ""}${btn("使用指南", "help", "nav", "circle-help")}
+ <small class="group">${app.id === "bridge" ? "验证管理" : "售前工作"}</small>${buttons}
+ <div class="sideend">${btn(p.noExternal ? "资料隐私 · 已限制外发" : "资料隐私", "privacy", "nav", "shield-check")}${btn("AI 模型设置", "model:open", "nav", "sparkles")}${suite ? btn(app.id === "bridge" ? "进入 Fieldbrief" : "进入 PoC Bridge", "other", "nav", "arrow-right-left") : ""}${btn("使用指南", "help", "nav", "circle-help")}
  <button class="identity" data-a="go:config">${avatar(who())}<span>${h(who())}<small>${Team.online ? { viewer: "只读成员", member: "团队成员", admin: "团队管理员" }[Team.user.role] : "个人工作区"}</small></span>${icon("chevron-right", 15)}</button></div></aside>
  <div class="workspace"><header><div class="row">${ib("menu", "mobile", "菜单")}<span class="crumb">${icon("folder-kanban", 16)} ${h(cut(p.client || p.name, 20))} ${icon("chevron-right", 14)}</span><b>${h(current[1])}</b></div>
  <div class="row">${chip(Team.online ? "团队版 · v" + Team.version : Team.persist ? "本地自动保存" : "仅本次会话 · 请备份", Team.persist ? "gray" : "amber")}${ib("search", "jump", "查找项目内容")}${ib("download", "backup", "备份工作区")}${btn("新建项目", "new", "primary", "plus")}</div></header>
@@ -271,6 +271,23 @@ function login() {
   closeModal();
   $("#app").innerHTML =
     `<section class="login stack"><div class="brand">${logo()}</div><h2>登录团队工作区</h2><form class="stack" id="auth">${input("账号", "name")}${input("密码", "password", "", "password")}<button class="bt primary">登录</button></form><small>通过本地服务的 user 命令建立账号。</small></section>`;
+}
+function actionPrivacy() {
+  const p = proj();
+  return modal("资料隐私 · 当前项目",
+    note(p.noExternal ? "已限制外发。本项目不能新建联网调研、发送录音或调用外部模型。" :
+      "每次调用前核对授权、接收方和发送内容。客户不允许外发时，请开启限制。") +
+    '<label class="accept"><input type="checkbox" name="noExternal" ' + (p.noExternal ? 'checked' : '') + '>限制本项目向外部 AI 和搜索服务发送资料</label>' +
+    "<p>拜访前先约定记录方式、用途、可见人员和保留期限。未经许可请勿录音。客户要求保密时，使用项目代号和角色称谓，只记录必要的流程与验收条件。</p>" +
+    "<p>" + (Team.online ? "这是团队工作区。项目成员可读，历史版本保存在团队服务。" :
+      "个人版资料保存在本浏览器中。共用设备请改用受控环境，避免录入敏感信息。") +
+    "此设置约束当前页面发起的新调用，不能撤回已发出的资料，也不限制手工导出、工作区同步或同事另开的旧页面。备份和工作簿未加密。</p>" +
+    "<small>如需清除模型密钥，请在 AI 模型设置中操作。公开演示始终禁用模型调用。</small>",
+    "保存隐私设置", v => {
+      if (proj() !== p) throw Error("已切换项目，请重新设置。");
+      if (p.noExternal && !v.noExternal && !confirm("允许本项目按次申请调用模型或搜索服务？保存不会自动发送资料。")) return;
+      return change("更新项目外发限制", d=>{d.noExternal=!!v.noExternal;});
+    });
 }
 const commonProject = (p = {}) =>
   input("项目名称", "name", p.name, "text", 'maxlength="80"') +
@@ -302,6 +319,7 @@ function validated(data) {
       !Array.isArray(p.advice)
     )
       throw Error("无效项目");
+    if (p.noExternal !== undefined && typeof p.noExternal !== "boolean") throw Error("请核对项目隐私设置。");
     app.validate(p);
   });
   return data;
@@ -350,6 +368,7 @@ async function action(a) {
   const [cmd, x, y, z] = a.split(":"),
     p = proj();
   switch (cmd) {
+    case "privacy": return actionPrivacy();
     case "model":
       if (x === "open") return ModelUI.open();
       return;
@@ -359,11 +378,11 @@ async function action(a) {
         note(
           "模拟客户希望用知识库协助售后人员。检索命中率要达到 90%，同时不允许暴露跨部门资料。",
         ) +
-          "<article><b>01　拜访前，查清产品边界</b><p>在证据复核中打开 S9、S10。管理知识库的权限和最终用户读文档的权限，能用同一段资料来证明吗？</p></article>" +
-          "<article><b>02　把客户答复交给测试团队</b><p>售后知识库案例已有 2 条确认、3 条待访谈。点击简报与交接，选择同步到 PoC Bridge，再建立项目。</p></article>" +
-          "<article><b>03　用 20 道题验证</b><p>在搜索结果测试页运行演练首测、登记结果，再运行演练复测。关注 Q07 返回的第六份资料。最后看项目概览，还有哪一项必须条件没有通过？</p></article>" +
-          "<article><b>04　把验收结论带到汇报会</b><p>在 PoC Bridge 打开「PoC 验证报告」，下载验证报告和可编辑 PPT。确认未完成项、负责人和复测时间后再分享。</p></article>" +
-          btn("查看交接单", "go:report", "primary", "arrow-right"),
+          "<article><b>01　拿到可验收的条件</b><p>客户访谈里有 2 项已确认，3 项待澄清。下载拜访提纲，看看如何从一张工单追问到检索效果和资料权限。</p></article>" +
+          "<article><b>02　比较两套方案</b><p>在方案设计中点「本地生成方案」。如果两套都满分，核对它们各自的技术边界。保存后，选一套发起 PoC。</p></article>" +
+          "<article><b>03　实测 20 道题</b><p>在 PoC Bridge 的「搜索结果测试」运行演练首测并登记，再运行复测。比较第 7 题返回的文档，核对权限风险。</p></article>" +
+          "<article><b>04　界定可承诺的范围</b><p>到「PoC 验证报告」单选检索项并下载 PPT，再全选下载 PDF。检索达标后，能否承诺代理商看不到内部折扣？</p></article>" +
+          row(btn("准备客户访谈", "go:meet", "light"),btn("用已确认需求设计方案", "go:design", "primary", "arrow-right")),
       );
     case "mobile":
       document.body.classList.toggle("mobile");

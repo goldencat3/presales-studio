@@ -4,7 +4,7 @@ const InterviewUI = (() => {
   const configs = new WeakMap();
   const audioLimit = 24 * 1024 * 1024;
   const online = () => typeof InterviewService !== "undefined" && InterviewService.available();
-  const active = (form, p) => form.isConnected && $("#pop").open && proj().id === p.id;
+  const active = (form, p) => form.isConnected && $("#pop").open && proj() === p;
   const clean = (s) => typeof s === "string" ? s.trim() : "";
   const draftText = (s) => {
     const text = clean(s).replace(/\r\n?/g, "\n");
@@ -13,13 +13,13 @@ const InterviewUI = (() => {
     return text;
   };
 
-  // 本地模式只按标点切分并提供核对提纲。数值、范围和授权均由用户核实。
+  // 本地模式按标点切分并提供核对提纲。数值、范围和授权均由用户核实。
   const rules = [
     [/权限|隔离|代理商|越权|不得查看|不能看|折扣|保密/,
       "哪些角色可看哪些内容？", "逐角色核对允许和禁止访问的资料，记录越权情况。",
       "用获授权的不同角色测试账号分别检索，核对回复及引用链接。",
       "请明确授权清单、撤权生效时间和例外情况。"],
-    [/并发|延迟|耗时|速度|响应|P9[059]|毫秒|秒内/i,
+    [/并发|延迟|耗时|速度|响应|P9[059]|毫秒|秒内|秒以内/i,
       "在哪种负载下验收响应表现？", "按约定操作核对耗时、失败率与有效样本量。",
       "在测试环境按约定负载执行，导出逐请求耗时与成功标记。",
       "请确认并发、统计窗口、分位数和允许的错误率。"],
@@ -45,6 +45,26 @@ const InterviewUI = (() => {
       "请确认培训范围、任务清单和合格标准。"],
   ];
 
+  // 只提取单个有明确比较关系的指标，不把当前表现或多个数字猜成目标。
+  function localStandard(quote, rule, fallback) {
+    if (/目前|当前|现状|原先|之前|原来|过去|以前|曾经|实测|已经|是否|无法|不能在|不能保证|[?？]/.test(quote))
+      return fallback;
+    if (rule === rules[1] && /查询|响应|检索|返回|耗时|延迟/.test(quote)) {
+      const times = quote.match(/(?<![\d.])\d+(?:\.\d+)?\s*(?:毫秒|秒|ms)/gi);
+      const target = quote.match(/(?:(?:不超过|小于等于|小于|低于|≤|<)\s*\d+(?:\.\d+)?\s*(?:毫秒|秒|ms)|(?<![\d.])\d+(?:\.\d+)?\s*(?:毫秒|秒|ms)\s*以?内)/i);
+      if (target && times?.length === 1) {
+        const percentile = quote.match(/\bP(?:90|95|99)\b/i)?.[0] || "";
+        const limit = /^\d/.test(target[0]) ? "在 " + target[0] : target[0];
+        return "在约定负载下，" + percentile + "响应耗时" + limit + "。请补充统计窗口和样本量。";
+      }
+    }
+    if (rule === rules[2] && quote.match(/[%％]/g)?.length === 1) {
+      const target = quote.match(/(?:命中率|召回率)\s*(?:至少|不低于|高于|≥|>)\s*\d+(?:\.\d+)?\s*[%％]/);
+      if (target) return "固定题库和标准答案，" + target[0] + "。请补充题量及每题取前几条结果。";
+    }
+    return fallback;
+  }
+
   function splitLocal(text) {
     const pieces = draftText(text).split(/(?<=[。！？；!?;])|\n+|(?<=\.)\s+/u);
     const quotes = [...new Set(pieces.map(clean).filter((s) => /[\p{L}\p{N}]/u.test(s)))];
@@ -56,7 +76,7 @@ const InterviewUI = (() => {
         "请确认适用对象、预期结果和可接受的偏差。",
       ];
       const priority = /必须|不得|严禁|禁止|不能|不允许|至少|不超过|不低于/.test(quote) ? "必须" : "建议";
-      return { question, quote, standard, method, followup, priority };
+      return { question, quote, standard:localStandard(quote,rule,standard), method, followup, priority };
     });
   }
 
@@ -125,7 +145,7 @@ const InterviewUI = (() => {
       "核对需求验收表 · " + rows.length + " 条",
       row(chip(ai ? "AI 草稿" : "本地分句 · 规则草稿", "blue"), h(draft.name),
         btn("返回编辑纪要", "interview:back", "link")) +
-        note("请核对说话人、原话、指标和单位。只新增勾选的记录，全部标为需追问。") +
+        note("请核对说话人、原话、指标和单位。勾选的原话会保存到工作区，全部标为需追问。") +
         (valid.length !== candidates.length
           ? note((candidates.length - valid.length) + " 条候选未逐字命中原文，已剔除。", "amber") : "") +
         (rows.length < valid.length
@@ -153,10 +173,14 @@ const InterviewUI = (() => {
         (available ? '<div class="stack"><label>录音 · MP3、M4A、WAV、WebM 或 MP4，最大 24 MiB' +
           '<input type="file" name="meetingAudio" accept=".mp3,.m4a,.wav,.webm,.mp4"></label>' +
           '<div id="meetingConfig" role="status">正在读取服务配置…</div></div>'
-          : note("当前为离线页面，可直接本地分句。AI 转写和整理需打开本机调研版。")) +
+          : note(p.noExternal ? "本项目已限制外发，可在「资料隐私」调整。仍可使用本地分句。" : "当前为离线页面，可直接本地分句。AI 转写和整理需打开本机调研版。")) +
         opt("客户原话或纪要正文 · 可在发送前编辑，最多 5 万字", "meetingText", draft.text || "",
           "area", 'style="min-height:150px" placeholder="例如，客服查故障码要在 3 秒内返回。代理商不能看到内部折扣。"') +
-        '<small>请先移除敏感信息。导入的文字会追加到现有正文。工作区只保留勾选的原话、验收草稿和纪要名称，不另存整篇纪要或录音。</small>' +
+        row('<div class="grow">' +
+          opt("额外隐去的姓名、公司或术语（用逗号分隔）", "maskTerms", "", "text", 'maxlength="1500" autocomplete="off"') +
+          '</div>', btn("本地脱敏", "interview:redact", "light")) +
+        '<small id="maskStatus" role="status">可先遮盖名称、电话、邮箱等，再检查是否仍有敏感内容。只修改上方文字，不会处理录音。未经授权请勿上传给 AI。</small>' +
+        '<small>工作区不另存整篇纪要或录音。勾选的原话、草稿和纪要名称会随工作区保存并可能进入备份、内部表格或交接单。</small>' +
         '<div id="meetingProgress" role="status" hidden></div>' +
         row('<div id="meetingAI"></div>', btn("本地分句 · 不联网", "interview:local", available ? "" : "primary")),
       "", null, "wide",
@@ -211,6 +235,16 @@ const InterviewUI = (() => {
       return pick(".docx,.xlsx,.txt,.md,.csv,.tsv", (text, name) => {
         if (active(form, p) && !form.dataset.busy) append(form, name, draftText(text));
       });
+    if (x === "redact") {
+      const words = clean(fields.maskTerms.value);
+      const scrub = v => Discovery.redact(v,p,words);
+      draftText(fields.meetingText.value);
+      fields.meetingText.value = scrub(fields.meetingText.value);
+      fields.meetingName.value = scrub(fields.meetingName.value);
+      fields.maskTerms.value = "";
+      $("#maskStatus").textContent = "已在本地检查正文和名称。请人工核对人名、商业信息及关键数字，脱敏不会修改原文件或录音。";
+      return;
+    }
     const name = clean(fields.meetingName.value);
     if (x === "local" || x === "generate") {
       if (!name) throw Error("请填写纪要名称。");
@@ -230,7 +264,11 @@ const InterviewUI = (() => {
       if (!file.size || file.size > audioLimit) throw Error("请选择非空且不超过 24 MiB 的录音。");
     }
     const payload = audio ? "录音“" + file.name + "”" : "编辑后的 " + text.length + " 字正文";
-    if (!confirm("本次将把" + payload + "通过本机服务发送至 " + (selected ? ModelUI.label(selected) : "OpenAI") + "，可能产生模型费用。请确认已获授权，是否继续？")) return;
+    const privacy = audio ? "录音不会自动脱敏，请先取得授权。" :
+      typeof Discovery !== "undefined" && Discovery.redact(text,p,fields.maskTerms?.value) !== text
+        ? "正文中可能仍有姓名、联系方式或其他敏感内容。可取消并先点「本地脱敏」。" : "";
+    if (!confirm(privacy + "本次将把" + payload + "通过本机服务发送至 " +
+      (selected ? ModelUI.label(selected) : "OpenAI") + "，可能产生模型费用。请确认已获授权，是否继续？")) return;
     const progress = $("#meetingProgress");
     form.dataset.busy = "1";
     progress.hidden = false;

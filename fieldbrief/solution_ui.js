@@ -44,11 +44,12 @@ const SolutionUI = (() => {
   }
   function replaceCatalog(p, items) {
     Catalog.validate(items);
+    const before = catalog(p);
     for (const k of [0, 1]) {
       const plan = p.bundles?.[k];
       if (!plan) continue;
       const changed = plan.items.some((id) =>
-        JSON.stringify(catalog(p).find((r) => r.id === id)) !== JSON.stringify(items.find((r) => r.id === id)));
+        !Catalog.same(before.find((r) => r.id === id), items.find((r) => r.id === id)));
       if (changed) {
         reset(p, k);
         p.bundles[k] = null;
@@ -63,7 +64,7 @@ const SolutionUI = (() => {
         ...(ev.missing.length ? [chip("必须项缺口 " + ev.missing.length, "red")] : [])) +
       selected(p, ids).map((r) => {
         const covers = p.tests.filter((t) => r.capabilities.includes(t.field)).map((t) => t.field);
-        return `<div><b>${h(r.name)}</b> ${chip(r.type, "gray")}<small>${h(r.line)} · ${h(covers.join("、") || "配套或依赖项")}</small><p>${h(r.description)}</p></div>`;
+        return `<div><b>${h(r.name)}</b> ${chip(r.type, "gray")}<small>${h(r.line)} · ${h(covers.join("、") || "配套或依赖项")}</small><p>${h(r.description)}</p><small>技术边界　${h(r.boundary || "待核实")}</small></div>`;
       }).join("") +
       (omitted.length ? note("本次组合未列入　" + omitted.join("、"), "amber") : "") +
       `<small>${h(ev.reason)}</small>`;
@@ -73,7 +74,8 @@ const SolutionUI = (() => {
     const has = p.bundles?.some(Boolean);
     return panel("客户要解决什么问题",
       `<div class="pad stack"><p>${h(p.goal)}</p><small>${p.questions.filter((q) => q.state === "已确认").length} 条已确认访谈 · ${p.tests.length} 个比较维度 · ${items.length} 项产品及服务${p.demo ? " · 模拟项目" : ""}</small>
-      ${row(btn("修改客户问题", "solution:goal", "light", "pencil"), btn("产品与服务目录", "solution:catalog", "", "library"),
+      ${row(btn("按验收表设计方案", "go:design", "light", "arrow-right"),
+        btn("修改客户问题", "solution:goal", "light", "pencil"), btn("产品与服务目录", "solution:catalog", "", "library"),
         btn("导入公司目录", "solution:import", "", "upload"), btn("自定义方案", "solution:manual", "", "pencil"),
         btn("AI 解读两套方案", "solution:interpret", "", "sparkles"))}
       ${items.length ? "<small>本地推荐优先补齐必须项，再比较加权覆盖和客户描述。点击 AI 解读可单独选择发送对比内容。</small>" : note("先导入公司产品与服务，或手动录入。可在“产品与服务目录”下载模板。")}</div>`,
@@ -129,10 +131,13 @@ const SolutionUI = (() => {
     };
     form.onchange();
   }
-  const catalogTable = (items, edit) => table(["编号 / 产品线", "产品或服务", "覆盖条件", "适用场景"],
+  const catalogTable = (items, edit) => table(["产品或服务", "功能与覆盖条件", "适用场景", "技术边界"],
     items.map((r, i) => tr(edit ? "solution:item:" + i : "",
-      h(r.id) + "<small>" + h(r.line) + "</small>", h(r.name) + "<small>" + h(r.type) + "</small>",
-      h(r.capabilities.join("、")), h(r.description))));
+      '<div class="maincell"><b>' + h(r.name) + "</b><small>" + h([r.id, r.line, r.type].join(" · ")) + "</small></div>",
+      h(r.feature || r.capabilities.join("、")) + (r.feature ? "<small>" + h(r.capabilities.join("、")) + "</small>" : ""),
+      h(r.description), h(r.boundary || "待核实") + "<small>" +
+        h(r.source ? "来源　" + cut(r.source, 34) : "待补来源") + "</small>")));
+  const directoryTarget = () => tab === "library" ? "library" : "matrix";
   function directory(p) {
     return modal("产品与服务目录 · " + p.name,
       note("每行一项产品或服务，多个能力或编号用 | 分隔。以第一张可见工作表为准。只在当前项目保存，其他项目可导入同一份目录。") +
@@ -151,15 +156,34 @@ const SolutionUI = (() => {
       columns(input("产品线", "line", item.line), input("类型", "type", item.type, ["产品", "服务"])) +
       input("覆盖条件 · 多项用 | 分隔", "capabilities", item.capabilities.join("|")) +
       "<small>当前比较维度　" + h(p.tests.map((t) => t.field).join(" | ") || "可自定义") + "</small>" +
-      input("适用场景与交付内容", "description", item.description, "area") +
+      opt("功能说明 · 具体能做什么", "feature", item.feature, "area", 'maxlength="4000"') +
+      columns(input("适用场景 · 什么情况下选它", "description", item.description, "area"),
+        opt("技术边界 · 前提和限制", "boundary", item.boundary, "area", 'maxlength="4000" placeholder="未填写时标为待核实"')) +
+      opt("来源 · 资料名称、版本或公开链接", "source", item.source, "text", 'maxlength="4000"') +
+      (item.source ? link(item.source, "核对原始网页") : "") +
+      opt("来源摘录", "quote", item.quote, "area", 'maxlength="4000"') +
       columns(opt("依赖编号", "requires", item.requires.join("|")), opt("互斥编号", "excludes", item.excludes.join("|"))) +
       note("编辑已选用的目录项会撤回相关组合与评级，成本需复核。"), "保存目录项", (v) => {
         for (const key of ["capabilities", "requires", "excludes"])
           v[key] = v[key] ? v[key].split(/[|｜]/).map((t) => t.trim()) : [];
         const next = items.slice();
         next[i == null ? items.length : +i] = v;
-        return change("更新目录 · " + cut(v.name, 48), (d) => replaceCatalog(d, next), "matrix");
+        return change("更新目录 · " + cut(v.name, 48), (d) => replaceCatalog(d, next), directoryTarget());
       });
+  }
+  function exportCatalog(p, template) {
+    const sheets = [{ name: "产品与服务", rows: Catalog.rows(template ? [] : catalog(p), true) }];
+    if (template) sheets.push({ name: "填写说明", rows: [
+      ["字段", "填写方法"],
+      ["编号、名称", "每项填一行，编号必须唯一。每个项目最多 " + Catalog.limit + " 项。"],
+      ["产品线、类型", "例如企业搜索。可跨产品线使用的服务填通用。类型填写产品或服务。"],
+      ["覆盖条件", "多个条件用 | 分隔。本地比较按同名条件匹配，例如混合检索|权限边界。"],
+      ["适用场景", "填写什么角色在什么流程中会用到。以上六列必填。"],
+      ["依赖编号、互斥编号", "填写同一工作表内的编号，多项用 | 分隔。可留空。"],
+      ["功能说明、技术边界", "分别记录提供的能力、适用版本、技术前提、限制和排除项。未知可填待核实。"],
+      ["来源、来源摘录", "填写手册名称与版本或公开链接，并附原文。请勿填写密钥或客户原话。"],
+    ] });
+    return save(template ? "产品目录模板.xlsx" : "当前产品目录.xlsx", OfficeIO.xlsx(sheets));
   }
   function dimensions(p) {
     const choices = [...new Set([...catalog(p).flatMap((r) => r.capabilities),
@@ -205,15 +229,24 @@ const SolutionUI = (() => {
     if (x === "item") return editItem(p, y);
     if (x === "goal") return modal("客户要解决什么问题", input("业务目标、限制和场景", "goal", p.goal, "area"),
       "保存问题", (v) => change("更新选型目标", (d) => { d.goal = v.goal; d.advice = []; }, "matrix"));
-    if (x === "template" || x === "export")
-      return save(x === "template" ? "产品目录模板.xlsx" : "当前产品目录.xlsx",
-        OfficeIO.xlsx([{ name: "产品与服务", rows: Catalog.rows(x === "template" ? [] : catalog(p)) }]));
+    if (x === "template" || x === "export") return exportCatalog(p, x === "template");
     if (x === "import")
       return pick(".csv,.tsv,.xlsx", (text, name) => {
         const items = Catalog.parse(text);
-        modal("核对目录 · " + cut(name, 48), note("仅替换本项目目录。若已选产品发生变化，其组合与评分会撤回，原始证据保留。", "amber") +
-          catalogTable(items, false), "导入 " + items.length + " 项", () =>
-          change("导入产品与服务目录", (d) => replaceCatalog(d, items), "matrix"), "wide");
+        if (proj() !== p) throw Error("项目已变更，请重新选择目录。");
+        const existing = catalog(p);
+        const conflict = existing.some(a => items.some(b => a.id === b.id));
+        const canAdd = existing.length && !conflict && existing.length + items.length <= Catalog.limit;
+        const choice = canAdd ? input("导入方式", "merge",
+          tab === "library" && p.catalog ? "add" : "replace",
+          [["add", "追加并保留已有的 " + existing.length + " 项"], ["replace", "替换本项目全部目录"]]) : "";
+        const reason = !existing.length || canAdd ? "" : conflict ? "已有同编号条目，不能追加。" : "追加后超过目录上限。";
+        modal("核对目录 · " + cut(name, 48), choice +
+          note(reason + (existing.length && !canAdd ? "本次将替换当前项目全部目录。" : "") +
+            "替换时，已选产品发生变化会撤回相关组合与评分，原始证据保留。", "amber") +
+          catalogTable(items, false), (existing.length && !canAdd ? "确认替换为 " : "导入 ") + items.length + " 项", (v) =>
+          change("导入产品与服务目录", (d) => replaceCatalog(d,
+            canAdd && v.merge === "add" ? [...existing, ...items] : items), directoryTarget()), "wide");
       });
     if (x === "dimensions") return dimensions(p);
     if (!catalog(p).length) return directory(p);
@@ -229,5 +262,5 @@ const SolutionUI = (() => {
         item.capabilities.join("、"), item.description, coverage(p, ev), ev.reason]);
     });
   }
-  return { action, overview, suppliers, validate, rows, apply, replaceCatalog };
+  return { action, overview, suppliers, validate, rows, apply, replaceCatalog, catalog, catalogTable };
 })();

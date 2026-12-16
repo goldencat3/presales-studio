@@ -15,7 +15,7 @@ const Handoff = (() => {
   // 兼容旧版空出处产生的尾空格及浏览器表单的换行转换。
   const normalize = (v) => typeof v === "string" ? v.trim().replace(/\r\n?/g, "\n") : v;
   const sameText = (a, b) => normalize(a) === normalize(b);
-  function read(packet) {
+  function parse(packet) {
     if (
       packet?.type !== "fieldbrief-handoff-2" ||
       !nonempty(packet.id) ||
@@ -24,7 +24,9 @@ const Handoff = (() => {
     )
       throw Error("请选择带有项目编号的 Fieldbrief 交接单");
     const ids = new Set();
-    return packet.items.map((t) => {
+    if (packet.noExternal !== undefined && typeof packet.noExternal !== "boolean")
+      throw Error("交接单的资料隐私设置无效");
+    const incoming = packet.items.map((t) => {
       if (!nonempty(t?.id) || ids.has(t.id.trim()) || t.id !== t.id.trim())
         throw Error("访谈编号缺失、含首尾空格或重复");
       ids.add(t.id);
@@ -53,12 +55,71 @@ const Handoff = (() => {
         interviewRevision: t.revision,
         interviewQuestion: t.question,
         imported,
+        ...(packet.solution ? { protocol: t.protocol === "retrieval-v1" ? "retrieval-v1" : "manual" } : {}),
       };
     });
+    if (packet.solution === undefined) return { incoming };
+    if (incoming.some(r => !r.confirmed)) throw Error("方案验证只接受已确认的需求。请先与客户核对条件。");
+    return { incoming, solution: solutionSnapshot(packet.solution, incoming) };
+  }
+  const read = packet => parse(packet).incoming;
+
+  // 仅保留方案验收所需字段。要求交接清单和每条实施说明一一对应。
+  function solutionSnapshot(s, rows) {
+    const short = value => nonempty(value) && value.length <= 256;
+    const text = value => typeof value === "string" && value.length <= 8000;
+    if (!s || !short(s.id) || s.id.trim() !== s.id || !short(s.name) || !validRevision(s.version)
+      || !text(s.summary) || !Array.isArray(s.components) || !s.components.length
+      || s.components.length > 500 || !s.components.every(short)
+      || !Array.isArray(s.items) || !s.items.length)
+      throw Error("方案名称、产品清单、说明或版本无效。请重新导出方案。");
+    const ids = new Set(rows.map(r => r.qid).filter(Boolean));
+    if (s.items.length !== ids.size) throw Error("方案和需求数量不一致");
+    const items = s.items.map(item => {
+      if (!ids.delete(item?.qid) || !nonempty(item.approach) || !text(item.approach) || !text(item.risks))
+        throw Error("方案与需求编号不匹配，或缺少对应的实施说明");
+      return {qid:item.qid, approach:item.approach.trim(), risks:item.risks.trim()};
+    });
+    items.sort((a,b) => a.qid < b.qid ? -1 : a.qid > b.qid ? 1 : 0);
+    return {
+      id:s.id, name:s.name.trim(), version:s.version, summary:s.summary.trim(),
+      components:s.components.map(v => v.trim()), items,
+    };
+  }
+
+  // 一个方案槽位可保留多个验证项目。新版必须重新执行，重复导入不抹掉本地复测记录。
+  function prepare(projects, packet) {
+    const {incoming, solution} = parse(packet);
+    const prior = projects.filter(p => p.transfer === packet.id);
+    if (prior.some(p => p.solution?.id !== solution?.id))
+      throw Error("该交接编号已关联其他方案或普通访谈，请核对来源");
+    const latest = prior.reduce((item, p) =>
+      !item || p.solution?.version > item.solution?.version ? p : item, null);
+    if (!solution || !latest) return {incoming, solution, existing:latest};
+    if (solution.version < latest.solution.version)
+      throw Error("旧版方案已停止接收，请使用最新版本。历史报告仍可在项目列表查看。");
+    const originals = new Map(latest.rows.filter(r => r.qid).map(r => [r.qid, r]));
+    for (const row of incoming) {
+      const last = originals.get(row.qid);
+      if (last?.interviewRevision && (!row.interviewRevision || row.interviewRevision < last.interviewRevision))
+        throw Error("交接单包含旧版访谈，请先核对需求修订号");
+    }
+    if (solution.version > latest.solution.version) return {incoming, solution, previous:latest};
+    const changed = incoming.some(row => {
+      const last = originals.get(row.qid);
+      return !last || row.interviewRevision !== last.interviewRevision ||
+        row.protocol !== last.protocol || !sameText(row.interviewQuestion, last.interviewQuestion) ||
+        keys.some(k => !sameText(row.imported[k], last.imported?.[k]));
+    });
+    if (changed || !!packet.demo !== !!latest.demo ||
+        JSON.stringify(solution) !== JSON.stringify(solutionSnapshot(latest.solution, latest.rows)))
+      throw Error("同版方案的内容发生变化，请在 Fieldbrief 保存新版后再验证");
+    return {incoming, solution, existing:latest};
   }
 
   const value = (r, k) => k === "method" ? r[k] ?? "" : r[k];
   function review(project, incoming) {
+    if (project.solution) throw Error("方案验证项目需整版接收，不能逐项覆盖");
     const previous = new Map(project.rows.filter((r) => r.qid).map((r) => [r.qid, r]));
     const changes = [];
     for (const next of incoming) {
@@ -137,6 +198,6 @@ const Handoff = (() => {
     project.sign = null;
     if (changes.some((c) => !c.stampOnly)) project.advice = [];
   }
-  return Object.freeze({ read, review, apply, fields, validRevision, sameText });
+  return Object.freeze({ read, prepare, solutionSnapshot, review, apply, fields, validRevision, sameText });
 })();
 if (typeof module !== "undefined") module.exports = Handoff;

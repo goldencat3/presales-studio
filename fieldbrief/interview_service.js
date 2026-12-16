@@ -1,9 +1,10 @@
 // 由访谈弹窗在本次授权后调用。只向同源服务发送选定录音或编辑后的纪要。
 const InterviewService = (() => {
   const session = () => document.body.dataset.research;
-  const available = () => Team.online || !!session();
+  const available = () => (Team.online || !!session()) && !proj().noExternal;
 
   async function request(path = "", { body, key, ext } = {}) {
+    if (proj().noExternal) throw Error("项目已限制外发，请使用本地分句。");
     if (!available()) throw Error("请打开本机调研版或团队版。");
     const headers = session() ? { "X-Research-Session": session() } : {};
     if (key) {

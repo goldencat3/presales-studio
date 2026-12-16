@@ -185,7 +185,7 @@ class ModelApiTests(unittest.TestCase):
                 continue
             host, path = endpoints[p["id"]]
             config_id = self.call("/config", dict(provider=p["id"], model=p["model"], key=KEY), auth)[1]["configId"]
-            for task in ("selection", "research", "poc"):
+            for task in ("selection", "research", "poc", "catalog", "design"):
                 response = self.call("/generate", {**REQUEST, "configId": config_id, "task": task}, auth)
                 self.assertEqual(response[1], {"text": "分析建议"})
                 self.assertEqual(self.connect.call_args.args[0], host)

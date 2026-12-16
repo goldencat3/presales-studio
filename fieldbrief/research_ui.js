@@ -47,7 +47,7 @@ const ResearchUI = (() => {
         btn("查项目原文", "research:local", "", "library") +
         btn("AI 分析项目资料", "research:analyze", "", "sparkles") + "</div>" +
         "<small>" + (connected()
-          ? "GPT Researcher 自动搜索公开资料、撰写报告并列出来源。联网前会确认主题和费用。"
+          ? p.noExternal ? "当前项目已限制联网和外部 AI。可查项目原文，或在资料隐私中调整。" : "GPT Researcher 自动搜索公开资料、撰写报告并列出来源。联网前会确认主题和费用。"
           : document.body.dataset.demoRepo ? "在线演示可查项目原文，联网调研和 AI 资料分析需启动本机服务。"
           : "当前为离线页面。可直接整理项目资料，联网调研请打开本机服务。") +
         " 本地整理只检索本项目的 " + p.docs.length + " 份资料。</small></div>",
@@ -146,6 +146,7 @@ const ResearchUI = (() => {
         if (ok && !local) remember(p, null);
       }, "wide",
     );
+    if (!local && typeof LibraryUI !== "undefined") LibraryUI.attach(p,j,cards,()=>{remember(p,null);render()});
     // 草稿通过按钮直接下载，无须经过服务器。
     $('#pop [data-a="research:draft"]').onclick = () =>
       save("调研草稿.md", heading(j) + reportBody(j) + "\n\n" +
@@ -189,7 +190,7 @@ const ResearchUI = (() => {
         if (["failed", "cancelled"].includes(task.status)) {
           remember(p, null);
           render();
-          $("#researchTopic").value = task.topic;
+          if ($("#researchTopic")) $("#researchTopic").value = task.topic;
           return modal(task.stage, note(task.error || task.stage, "amber") +
             btn("重新核对主题", "research:online", "primary"));
         }
@@ -210,6 +211,7 @@ const ResearchUI = (() => {
   }
 
   async function online(p, topic) {
+    if (p.noExternal && !active(p)) return actionPrivacy();
     if (!connected()) {
       if (document.body.dataset.demoRepo) {
         return modal("联网调研需要本机服务",
@@ -229,9 +231,12 @@ const ResearchUI = (() => {
     const canSetup = config.personal && !config.missing.includes("gpt-researcher");
     let needsKeys = !config.ready && canSetup;
     const available = config.ready || canSetup;
-    modal("AI 联网调研 · GPT Researcher",
+    const products = topic.startsWith("产品目录｜");
+    modal(products ? "查公司产品与服务 · GPT Researcher" : "AI 联网调研 · GPT Researcher",
       input("公开调研主题", "topic", topic, "text", 'maxlength="200" minlength="2" placeholder="例如，百炼与 Azure 的知识库权限有什么区别？"') +
-      input("调研目标", "mode", "竞品比较", ["竞品比较", "客户拜访"]) +
+      input("调研目标", "mode", "竞品比较", products
+        ? [["竞品比较", "核对公司产品和服务"]] : ["竞品比较", "客户拜访"]) +
+      (products ? "<small>请保留开头的“产品目录｜公司名称｜”，以便查完后从官网原文提取产品。</small>" : "") +
       (needsKeys
         ? note("首次使用需配置两项密钥。仅在本机服务运行期间保留，不写入项目或导出文件。") +
           columns(input("OpenAI API Key", "openai", "", "password", 'autocomplete="off"'),
@@ -247,6 +252,7 @@ const ResearchUI = (() => {
       available ? "开始调研" : "",
       available ? async (v) => {
         if (!v.consent) throw Error("请先确认本次联网和费用授权。");
+        if (proj() !== p || p.noExternal) throw Error("项目或隐私设置已变更，请重新核对。");
         if (needsKeys) {
           await request("/credentials", { openai: v.openai, tavily: v.tavily });
           needsKeys = false;
@@ -314,5 +320,5 @@ const ResearchUI = (() => {
       render();
     }
   }
-  return { home, action, localStudy, storeResult };
+  return { home, action, localStudy, storeResult, online, active, connected };
 })();

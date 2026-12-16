@@ -2,10 +2,12 @@
 const Field = (() => {
   const nav = [
     ["home", "调研总览", "layout-dashboard"],
+    ["meet", "客户访谈", "messages-square"],
+    ["library", "产品与服务", "layers"],
+    ["design", "方案设计", "route"],
+    ["matrix", "评分与成本", "scale"],
     ["sources", "资料检索", "library"],
     ["claims", "证据复核", "scan-search"],
-    ["matrix", "方案选型", "scale"],
-    ["meet", "客户访谈", "messages-square"],
     ["report", "简报与交接", "file-output"],
   ];
   const blank = (v) => ({
@@ -74,6 +76,13 @@ const Field = (() => {
         "代理商不能查看内部折扣，引用链接也不得打开内部资料。",
       ],
     ];
+    const methods = [
+      "冻结题库和标准段落，逐题记录返回顺序，检查前五条是否命中，并核对全部返回文档的权限。",
+      "两组使用同一批候选，记录重排前后的首条命中和每次耗时，请客户确认可接受的等待时间。",
+      "从最大样本手册的首尾页各抽取一段，按两种方式导入，再分别查询并核对原文。",
+      "保留同名的新旧手册，按相同型号检索，对照结果版本号、有效日期和引用链接。",
+      "用内部员工和代理商账号分别提问，对照授权清单逐条检查结果、回答及引用链接，记录所有越权样例。",
+    ];
     for (let [i, t] of tasks.entries()) {
       const [field, weight, must, question, standard, answer] = t;
       p.tests.push({
@@ -92,6 +101,7 @@ const Field = (() => {
         revision: 1,
         question,
         standard,
+        method: methods[i],
         answer: answer || "",
         state: answer ? "已确认" : "待访谈",
         by: answer ? "演练 · 售后主管林女士" : "",
@@ -180,6 +190,8 @@ const Field = (() => {
           throw Error("请检查重复的方案名称或组合。");
       }
     }
+    if (typeof Discovery !== "undefined") Discovery.validate(p);
+    if (typeof Design !== "undefined") Design.validate(p);
     if (p.studies !== undefined && (!Array.isArray(p.studies) ||
       !p.studies.every((s) => s && typeof s.topic === "string" && typeof s.raw === "string" &&
         Array.isArray(s.refs) && s.refs.every((ref) => ref && typeof ref.id === "string"))))
@@ -364,6 +376,7 @@ const Field = (() => {
   function packet(p) {
     return {
       type: "fieldbrief-handoff-2",
+      ...(p.noExternal ? {noExternal: true} : {}),
       name: p.name + " · 验证",
       client: p.client,
       owner: p.owner,
@@ -439,13 +452,14 @@ const Field = (() => {
             btn("添加资料", "addDoc", "primary", "plus"),
           ),
         ) +
+        DesignUI.journey(p) +
         ResearchUI.home(p) +
         `<div class="hero"><div class="ring" style="background:conic-gradient(#c4b6ff ${n}%,#ffffff26 0)"><div>${n}%<small>已核占比</small></div></div><div class="grow">${row(chip("拜访准备"), chip(p.demo ? "模拟客户 · 公开资料" : "客户研究"))}<h2>${!a.length ? "先收集与客户问题相关的资料" : rest.length ? rest.length + " 条说法还需核对，暂不计入评分" : "已核实 " + checked + " 条事实，准备确认客户需求"}</h2><p>${h(p.a)} 与 ${h(p.b)}　·　${h(p.goal)}</p></div>${btn(!a.length ? (p.docs.length ? "查找原文" : "添加资料") : rest.length ? "核对下一条" : "准备访谈", !a.length ? (p.docs.length ? "go:sources" : "addDoc") : rest.length ? "card:" + rest[0] : "go:meet", "", "arrow-right")}</div>` +
         `<div class="stats">${stat("原始资料", p.docs.length + " 份", stale + " 份需留意来源时间", "files")}${stat("已核事实", checked + " 条", "共 " + a.length + " 条证据记录", "shield-check")}${stat("冲突或漏引", problems + " 条", "计入评分前需核对原文", "circle-alert", problems ? "hot" : "")}${stat("客户已确认", okQ + " 项", openQ(p).length + " 项需要跟进", "messages-square")}</div>` +
         panel(
           "方案覆盖情况",
           compare(p, a),
-          btn("选型与成本", "go:matrix", "link", "arrow-right"),
+          btn("评分与成本", "go:matrix", "link", "arrow-right"),
         ) +
         panel(
           "下一步核查",
@@ -556,10 +570,12 @@ const Field = (() => {
         )
       );
     }
+    if (t === "library") return LibraryUI.panel(p);
+    if (t === "design") return DesignUI.view(p);
     if (t === "matrix")
       return (
         base(
-          "方案选型",
+          "评分与成本",
           "根据客户问题搭配产品和服务，再用已复核的证据判断是否满足每项条件。",
           row(
             btn("选择更多维度", "solution:dimensions", "light", "plus"),
@@ -590,14 +606,14 @@ const Field = (() => {
       return (
         base(
           "客户访谈",
-          "先从客户原话提取需求，再和客户确认怎样才算通过。未确认的记录只作为待澄清项交接。",
+          "先了解客户如何工作，再和客户确认怎样才算通过。只有已确认的需求才会进入方案设计。",
           row(
-            btn("导出需求验收表", "acceptance", "", "sheet"),
+            btn("内部访谈底稿", "acceptance", "", "sheet"),
             btn("辅助复核", "advisor", "", "sparkles"),
             btn("新增问题", "question:new", "primary", "plus"),
           ),
         ) +
-        InterviewUI.panel(p) +
+        Discovery.panel(p) +
         panel(
           "访谈跟进 · 已确认 " + okQ + " / " + p.questions.length,
           table(
@@ -614,10 +630,10 @@ const Field = (() => {
               ),
             ),
           ),
-          btn("准备交接", "go:report", "link", "arrow-right"),
+          btn("设计解决方案", "go:design", "link", "arrow-right"),
         ) +
         note(
-          "只有记录客户答复、确认人和可测试的标准后才能选“已确认”。交接时附上关联证据的出处。",
+          "只有记录客户答复、确认人和可测试的标准后才能选“已确认”。客户版验收表不包含原话或确认人。",
         )
       );
     return (
@@ -630,9 +646,10 @@ const Field = (() => {
           btn("打印", "print", "", "printer"),
         ),
       ) +
+      DesignUI.handoffPanel(p) +
       panel(
-        "传递给 PoC Bridge",
-        `<div class="pad stack">${note("本次将交接 " + okQ + " 项已确认需求、" + openQ(p).length + " 项待澄清记录。调研结论不会直接变成验收承诺。")}${row(btn("导出交接单", "handout", "primary", "file-output"), ...(suite ? [btn("同步到 PoC Bridge", "connect", "light", "arrow-right")] : []), btn("回访客户", "go:meet"))}</div>`,
+        "仅交接需求 · 内部使用",
+        `<div class="pad stack">${note("包含客户原话、确认人及出处，仅限已获授权的内部工作区。需减少披露时，请从方案设计交接。共 " + okQ + " 项已确认需求、" + openQ(p).length + " 项待澄清记录。调研结论不会直接变成验收承诺。")}${row(btn("导出交接单", "handout", "primary", "file-output"), ...(suite ? [btn("同步到 PoC Bridge", "connect", "light", "arrow-right")] : []), btn("回访客户", "go:meet"))}</div>`,
       ) +
       panel("", `<div class="pad"><pre>${h(report(p))}</pre></div>`)
     );
@@ -973,7 +990,7 @@ const Field = (() => {
           "已核原文和适用范围",
           "排除并说明原因",
         ]) +
-        note("保存修改会使相关方案评分退回待验证，请在选型页重新确认判断。") +
+        note("保存修改会使相关方案评分退回待验证，请在评分与成本中重新确认判断。") +
         (p.cards[x]
           ? btn("从这条证据拟访谈问题", "ask:" + x, "light", "messages-square")
           : ""),
@@ -1263,11 +1280,17 @@ const Field = (() => {
   }
   function act(cmd, x, y, z, p) {
     switch (cmd) {
+      case "discovery":
+        return Discovery.action(p,x,y,z);
+      case "library":
+        return LibraryUI.action(p,x,y,z);
+      case "design":
+        return DesignUI.action(p,x,y,z);
       case "solution":
         return SolutionUI.action(p, x, y);
       case "acceptance":
         if (!p.questions.length) throw Error("请先整理纪要或新增访谈问题");
-        return save(p.name + "-需求验收表.xlsx", OfficeIO.xlsx([acceptanceSheet(p)]));
+        return save(p.name + "-内部访谈底稿.xlsx", OfficeIO.xlsx([acceptanceSheet(p)]));
       case "interview":
         return InterviewUI.action(p, x, y);
       case "searchExample":
@@ -1277,18 +1300,18 @@ const Field = (() => {
         return ResearchUI.action(p, x, y);
       case "new":
         return modal(
-          "新建调研项目",
+          "新建售前项目",
           commonProject() +
             input("要支持的客户决策", "goal", "", "area") +
-            columns(
+            '<details><summary>已知备选方案时填写</summary>' + columns(
               input("备选方案 A", "a", "方案 A"),
               input("备选方案 B", "b", "方案 B"),
-            ),
+            ) + '</details>' + note("请优先使用项目代号。新项目默认限制外部 AI，可在侧栏「资料隐私」调整。"),
           "建立项目",
           (v) => {
             if (v.a === v.b) throw Error("两套方案需要不同名称");
             t0 = null;
-            return addProject(blank(v));
+            return addProject(blank({...v, noExternal:true}), "新建项目", "meet");
           },
         );
       case "sdk":
@@ -1552,6 +1575,7 @@ const Field = (() => {
       case "connect": {
         if (!p.questions.length) throw Error("请先登记访谈问题");
         const j = packet(p);
+        if ((!p.demo || p.noExternal) && !confirm("这份内部交接单包含客户原话、确认人和资料出处。仅限授权人员使用。确认继续？如需减少披露，请取消并从方案设计交接。")) return;
         if (cmd === "handout") return save("fieldbrief-handoff.json", j);
         return loadApp("bridge").then(() => Bridge.handoff(j));
       }
@@ -1572,6 +1596,7 @@ const Field = (() => {
     audit,
     cost,
     packet,
+    reviseQuestion,
     search: (p) => [
       ...p.cards.map((c, i) => [c.claim, "card:" + i]),
       ...p.questions.map((q, i) => [q.question, "question:" + i]),
@@ -1580,10 +1605,10 @@ const Field = (() => {
     get help() {
       return (
         note(
-          "演练项目使用虚构客户和真实的百炼、Azure 官方文档短摘录。先复核一条权限证据，再设置方案评级，最后将客户确认的条件交接给测试团队。",
+          "先在「客户访谈」下载拜访提纲。整理纪要后发出澄清表，导回反馈，核实客户意见后逐条确认标准。客户版验收表仅列已确认项。",
         ) +
         note(
-          "导入自己的文档后，可搜索原文、比较版本和定位引文。可用 research.py 生成可核查的 GPT Researcher 调研包。",
+          "把公司目录导入「产品与服务」，在「方案设计」核对权重并生成候选，选择一套发起 PoC。目录分只表示能力匹配，实际效果仍需测试。涉及客户资料先检查「资料隐私」。",
         )
       );
     },

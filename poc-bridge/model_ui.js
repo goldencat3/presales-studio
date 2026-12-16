@@ -7,6 +7,7 @@ const ModelUI = (() => {
   const stillHere = (form, project) =>
     form?.isConnected && $("#pop").open && proj() === project;
   async function request(path = "", body) {
+    if (path === "/generate" && proj().noExternal) throw Error("本项目已限制外部 AI 调用。");
     if (!available()) throw Error("请先打开本机工作台。");
     const session = document.body.dataset.research;
     let response, value;
@@ -48,8 +49,8 @@ const ModelUI = (() => {
       "<small>约 " + ttl + " 分钟后清除。测试只发送一句问候，可能产生费用。</small>" +
       row(btn("测试连接","model:test","light","sparkles"),btn("清除密钥","model:clear","link")) +
       '<div role="status" id="modelStatus"></div></article>' : "";
-    modal("AI 模型设置", flags +
-      "<p>用自己的 API 账户生成报告摘要、整理项目资料、解释方案和提取验收条件。调用费用由所选服务商向你收取。聊天会员和 API 额度可能分开计费。</p>" +
+    modal("AI 模型设置", (p.noExternal ? note("本项目已限制资料外发。保存和测试模型配置不解除限制，测试不含项目资料。") : "") + flags +
+      "<p>用自己的 API 账户整理纪要、分析资料、提取产品、设计方案和生成报告摘要。调用费用由所选服务商向你收取。聊天会员和 API 额度可能分开计费。</p>" +
       input("服务商", "aiProvider", choice.id, list) +
       '<small id="modelEndpoint"></small>' +
       input("模型 ID", "aiModel", c.model || choice.model, "text", 'maxlength="128" autocomplete="off" spellcheck="false"') +
@@ -109,6 +110,7 @@ const ModelUI = (() => {
   async function compose(options) {
     const {title, task, text, done} = options, p = proj();
     if (!available()) return offline();
+    if (p.noExternal) return actionPrivacy();
     if (!text || text.length > 50000) throw Error("一次最多发送 5 万字，请缩小范围。");
     const c = await request();
     if (proj() !== p) return;
@@ -117,6 +119,8 @@ const ModelUI = (() => {
       modal(title, row(chip("仅发送下方内容","blue"), h(label(config))) +
         "<small>" + h(provider(config)?.base) + "</small>" +
         opt("发送前可删去敏感信息", "aiText", text, "area", 'style="min-height:240px" maxlength="50000" spellcheck="false"') +
+        (typeof Discovery !== "undefined" && app.id === "field" ?
+          row(btn("本地脱敏", "model:redact", "light", "shield-check"), "<small>替换常见个人信息，仍需人工检查公司名、业务机密和数字。</small>") : "") +
         note("请确认你有权将这些内容交给所选模型处理。服务商可能收费，生成结果需人工审核。","amber") +
         '<div role="status" id="modelProgress"></div>', "确认发送并生成", async v => {
           if (!v.aiText) throw Error("请保留要分析的内容。");
@@ -124,25 +128,34 @@ const ModelUI = (() => {
           const form = $("#dialogform"), status = $("#modelProgress");
           const submit = form.querySelector('[type=submit]');
           form.elements.aiText.readOnly = true;
+          if (mask) mask.disabled=true;
           submit.disabled = true;
           status.textContent = "正在请求模型，请稍候…";
           try {
             const result = await generate(config,task,v.aiText);
-            if (stillHere(form,p)) done(result, config);
+            if (stillHere(form,p)) done(result, config, v.aiText);
           } catch (e) {
             if (stillHere(form,p)) throw e;
           } finally {
             if (form.isConnected) {
               submit.disabled = false;
               form.elements.aiText.readOnly = false;
+              if (mask) mask.disabled=false;
               status.textContent = "";
             }
           }
         }, "wide");
+      const mask=$('#dialogform [data-a="model:redact"]');
+      if (mask) mask.onclick=()=>{
+        const el=$("#dialogform").elements.aiText;
+        el.value=Discovery.redact(el.value,p);
+        el.focus();
+      };
     }
     preview(c);
   }
   async function generate(c, task, text) {
+    if (proj().noExternal) throw Error("本项目已限制外部 AI 调用。");
     if (!c.configured || !c.configId) throw Error("请先配置个人模型。");
     const response = await request("/generate",{task, text, consent:true,configId:c.configId});
     if (!response.text?.trim()) throw Error("模型返回了空内容，请检查模型设置。");
