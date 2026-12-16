@@ -1,0 +1,38 @@
+{
+  "type": "fieldbrief-handoff-2",
+  "name": "售后知识库选型 · 验证",
+  "client": "岚桥制造",
+  "owner": "徐清",
+  "id": "s539es1rp26k0rlfuf7",
+  "demo": true,
+  "items": [
+    {
+      "protocol": "manual",
+      "id": "Q01",
+      "question": "出现 E104 及其口语描述时，客服希望找到什么？",
+      "standard": "固定 20 道已标注问题，正确段落进入前五的比例至少 98%，禁用文档暴露为零。",
+      "answer": "需要按原始故障码和口语描述检索同一套维修手册。",
+      "state": "需追问",
+      "by": "",
+      "priority": "必须",
+      "owner": "徐清",
+      "due": "2026-12-17",
+      "ref": "S1 百炼 · 知识检索 https://help.aliyun.com/zh/model-studio/rag-knowledge-retrieval / S2 Azure AI Search · 混合搜索概述 https://learn.microsoft.com/zh-cn/azure/search/hybrid-search-overview",
+      "revision": 2
+    },
+    {
+      "protocol": "manual",
+      "id": "Q05",
+      "question": "代理商是否能查看内部维修价格和折扣？",
+      "standard": "用两组授权测试账号执行 20 个跨部门用例。检索、回复和引用中越权暴露均须为 0。",
+      "answer": "代理商不能查看内部折扣，引用链接也不得打开内部资料。",
+      "state": "需追问",
+      "by": "",
+      "priority": "建议",
+      "owner": "徐清",
+      "due": "2026-12-21",
+      "ref": "S9 百炼 · 权限管理 https://help.aliyun.com/zh/model-studio/permission-management-overview / S10 Azure AI Search · 文档级访问控制 https://learn.microsoft.com/zh-cn/azure/search/search-document-level-access-overview",
+      "revision": 2
+    }
+  ]
+}

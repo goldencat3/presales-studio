@@ -1,0 +1,32 @@
+# 个人配置、团队存档和模型凭据
+.env
+.env.*
+*.sqlite*
+*.db
+*.db-*
+*.pem
+*.key
+**/data/
+**/logs/
+**/backups/
+*.log
+*.jtl
+*.zip
+*.json
+!*/examples/*.json
+*.xlsx
+!examples/*.xlsx
+*.docx
+
+# 本地构建和测试产物
+.DS_Store
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+node_modules/
+/_site/
+/playwright-report/
+/test-results/

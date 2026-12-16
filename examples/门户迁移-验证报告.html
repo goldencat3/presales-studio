@@ -1,0 +1,62 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>伙伴资料门户迁移 · PoC 验证报告</title><style>body{font:15px "PingFang SC","Microsoft YaHei",sans-serif;background:#edf2f7;margin:3% auto;width:94%;max-width:1024px}@media print{body{margin:auto;width:100%;background:white}}
+  .poc-doc{color:#173147;line-height:1.7;font-size:14px;overflow-wrap:anywhere;background:white;border-radius:12px;padding:clamp(16px,3vw,42px);border:1px solid #dae5ed}
+  .poc-doc h2,.poc-doc h3,.poc-doc p{margin:0;color:inherit}
+  .poc-doc h2{font-size:clamp(21px,2.5vw,30px);font-weight:700;line-height:1.35;margin:8px 0 12px}
+  .poc-doc h3{margin:26px 0 8px;font-size:17px}
+  .poc-doc .doc-meta{font-size:13px;color:#52697c}
+  .poc-doc .doc-tag{color:#006f65;font-weight:700}
+  .poc-doc .doc-summary{background:#eef7f6;border-left:4px solid #118778;padding:14px 17px;margin-top:19px}
+  .poc-doc .doc-summary b{font-size:18px}
+  .poc-doc .doc-row{display:grid;grid-template-columns:minmax(150px,25%) 1fr 92px;gap:18px;padding:14px 0;border-top:1px solid #dce5ed;align-items:start}
+  .poc-doc .doc-row strong{color:#086557;font-size:14px;text-align:right}
+  .poc-doc .doc-row strong.doc-open{color:#914217}
+  .poc-doc .doc-muted{border-top:1px solid #dce5ed;padding:14px 0;margin-top:18px}
+  @media(max-width:740px){.poc-doc .doc-row{grid-template-columns:1fr auto;gap:8px}.poc-doc .doc-row>div:nth-child(2){grid-column:1/-1;grid-row:2}}
+  @media print{.poc-doc{font-size:10.5pt;padding:0;border:0}.poc-doc .doc-row{break-inside:avoid;display:grid;grid-template-columns:25% 1fr 65px}.poc-doc .doc-row>div:nth-child(2){grid-column:auto;grid-row:auto}.poc-doc h3{break-after:avoid}.poc-doc .doc-summary{break-inside:avoid}}
+  </style></head><body><section class="poc-doc"><div class="doc-tag">PoC 验证报告　 /　 合成演练 · 不用于客户签收</div>
+      <h2>伙伴资料门户迁移</h2><p class="doc-meta">岚桥制造　·　项目负责人 沈言　·　2026-12-16</p>
+      <div class="doc-summary"><b>暂缓交付</b><p>全部 8 项，已通过 5 项。还有 1 项必须条件未满足，2 项建议条件待处理。</p></div>
+      
+      <h3>逐项可行性判断</h3>
+      <div class="doc-row">
+        <div><div class="doc-meta">R01 · v1 · 第 2 轮</div><b>审计查询响应时间</b><p class="doc-meta">必须 · 性能</p></div>
+        <div><p>审计查询 · 50 并发，P95 ≤ 3000 ms，错误率 ≤ 1%，至少 100 条。</p>
+        
+        <p>实测 200 条，P95 2131 ms，失败 1 条，错误率 0.5%。</p><p class="doc-meta">环境　UAT · 1.1 · 50 并发　2026-12-16</p></div>
+        <strong class="">可行</strong></div><div class="doc-row">
+        <div><div class="doc-meta">R02 · v1 · 第 1 轮</div><b>供应商之间的资料隔离</b><p class="doc-meta">必须 · 功能</p></div>
+        <div><p>同一文件 D01，甲方有权账号成功，乙方被拒绝且响应无文件内容。</p>
+        
+        <p>实测　授权成功，跨项目拒绝</p><p class="doc-meta">环境　UAT · 1.0　2026-12-16</p></div>
+        <strong class="">可行</strong></div><div class="doc-row">
+        <div><div class="doc-meta">R03 · v1 · 第 1 轮</div><b>下载记录的完整性</b><p class="doc-meta">必须 · 功能</p></div>
+        <div><p>对账 38 条请求，检查边界内外记录，结果包含用户、文件、时间和状态。</p>
+        
+        <p>实测　38 条中缺少一条临界时刻记录</p><p class="doc-meta">环境　UAT · 1.0　2026-12-16</p><p class="doc-meta">下一步　首测 38 条中漏记 1 条。修复时间边界问题后，用同一批请求逐条对账。　周宁 · 2026-12-19</p></div>
+        <strong class="doc-open">未达标</strong></div><div class="doc-row">
+        <div><div class="doc-meta">R04 · v1 · 第 1 轮</div><b>发布模块保持原状</b><p class="doc-meta">必须 · 功能</p></div>
+        <div><p>上传 D02 后可经新门户下载，源文件校验值一致，发布端无改动。</p>
+        
+        <p>实测　D02 校验值一致</p><p class="doc-meta">环境　UAT · 1.0　2026-12-16</p></div>
+        <strong class="">可行</strong></div><div class="doc-row">
+        <div><div class="doc-meta">R05 · v1 · 第 1 轮</div><b>对象存储扩容演练</b><p class="doc-meta">建议 · 功能</p></div>
+        <div><p>在获授权的沙箱中追加 1 GB 样本，核对文件数和哈希。</p>
+        
+        <p>实测　全部哈希一致</p><p class="doc-meta">环境　UAT · 1.0　2026-12-16</p></div>
+        <strong class="">可行</strong></div><div class="doc-row">
+        <div><div class="doc-meta">R06 · v1</div><b>离场后的权限回收</b><p class="doc-meta">建议 · 功能</p></div>
+        <div><p>待客户确认从合同结束还是管理员操作起算，是否包含已有会话。</p>
+        
+        <p>需先与客户确认条件，暂不采用已有结果。</p><p class="doc-meta">下一步　核对标准并请客户确认。　陈安 · 2026-12-22</p></div>
+        <strong class="doc-open">待确认</strong></div><div class="doc-row">
+        <div><div class="doc-meta">R07 · v1 · 第 1 轮</div><b>迁移回滚</b><p class="doc-meta">必须 · 功能</p></div>
+        <div><p>演练切换，15 分钟内恢复旧下载入口，抽查三份文件完整性。</p>
+        
+        <p>实测　耗时 11 分钟，三份文件一致</p><p class="doc-meta">环境　UAT · 1.0　2026-12-16</p></div>
+        <strong class="">可行</strong></div><div class="doc-row">
+        <div><div class="doc-meta">R08 · v1</div><b>拒绝记录可追溯</b><p class="doc-meta">建议 · 功能</p></div>
+        <div><p>拒绝事件能通过请求编号定位到操作人、资源、时间与原因。</p>
+        
+        <p>本版本尚未执行。</p><p class="doc-meta">下一步　按约定方法执行测试。　周宁 · 2026-12-24</p></div>
+        <strong class="doc-open">待验证</strong></div>
+      <div class="doc-meta doc-muted">结论仅适用于列出的范围与环境，条件变更后应重新验证。内部复核不代表客户签收。</div></section></body></html>

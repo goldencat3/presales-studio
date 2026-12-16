@@ -1,0 +1,75 @@
+{
+  "type": "fieldbrief-handoff-2",
+  "name": "售后知识库选型 · 验证",
+  "client": "岚桥制造",
+  "owner": "徐清",
+  "id": "s539es1rp26k0rlfuf7",
+  "demo": true,
+  "items": [
+    {
+      "protocol": "retrieval-v1",
+      "id": "Q01",
+      "question": "出现 E104 及其口语描述时，客服希望找到什么？",
+      "standard": "固定 20 道已标注问题，正确段落进入前五的比例至少 90%，禁用文档暴露为零。",
+      "answer": "需要按原始故障码和口语描述检索同一套维修手册。",
+      "state": "已确认",
+      "by": "演练 · 售后主管林女士",
+      "priority": "必须",
+      "owner": "徐清",
+      "due": "2026-12-17",
+      "ref": "S1 百炼 · 知识检索 https://help.aliyun.com/zh/model-studio/rag-knowledge-retrieval / S2 Azure AI Search · 混合搜索概述 https://learn.microsoft.com/zh-cn/azure/search/hybrid-search-overview"
+    },
+    {
+      "protocol": "manual",
+      "id": "Q02",
+      "question": "更在意首条命中，还是首次返回时间？",
+      "standard": "冻结首轮候选，对照重排前后的首条命中率与 P95。",
+      "answer": "",
+      "state": "待访谈",
+      "by": "",
+      "priority": "建议",
+      "owner": "徐清",
+      "due": "2026-12-18",
+      "ref": "S3 百炼 · 知识库效果优化 https://help.aliyun.com/zh/model-studio/rag-optimization / S4 Azure AI Search · 语义排名概述 https://learn.microsoft.com/zh-cn/azure/search/semantic-search-overview"
+    },
+    {
+      "protocol": "manual",
+      "id": "Q03",
+      "question": "现有手册最大多大、位于哪里、怎样更新？",
+      "standard": "用最大手册核验首页与尾页的检索，比较两种导入路径。",
+      "answer": "",
+      "state": "待访谈",
+      "by": "",
+      "priority": "建议",
+      "owner": "徐清",
+      "due": "2026-12-19",
+      "ref": "S5 百炼 · 创建知识库 https://help.aliyun.com/zh/model-studio/rag-knowledge-base / S6 Azure AI Search · Azure Blob 索引器 https://learn.microsoft.com/zh-cn/azure/search/search-how-to-index-azure-blob-storage"
+    },
+    {
+      "protocol": "manual",
+      "id": "Q04",
+      "question": "同一型号的旧版手册会不会影响客服答复？",
+      "standard": "同标题不同版本各 10 份，按有效日期筛选，不得返回过期条目。",
+      "answer": "",
+      "state": "待访谈",
+      "by": "",
+      "priority": "建议",
+      "owner": "徐清",
+      "due": "2026-12-20",
+      "ref": "S7 百炼 · 知识检索 API https://help.aliyun.com/zh/model-studio/knowledgesearch / S8 Azure AI Search · 文本查询筛选器 https://learn.microsoft.com/zh-cn/azure/search/search-filters"
+    },
+    {
+      "protocol": "manual",
+      "id": "Q05",
+      "question": "代理商是否能查看内部维修价格和折扣？",
+      "standard": "用两组授权测试账号执行 20 个跨部门用例。检索、回复和引用中越权暴露均须为 0。",
+      "answer": "代理商不能查看内部折扣，引用链接也不得打开内部资料。",
+      "state": "已确认",
+      "by": "演练 · 售后主管林女士",
+      "priority": "必须",
+      "owner": "徐清",
+      "due": "2026-12-21",
+      "ref": "S9 百炼 · 权限管理 https://help.aliyun.com/zh/model-studio/permission-management-overview / S10 Azure AI Search · 文档级访问控制 https://learn.microsoft.com/zh-cn/azure/search/search-document-level-access-overview"
+    }
+  ]
+}

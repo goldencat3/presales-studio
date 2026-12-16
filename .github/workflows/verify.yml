@@ -1,0 +1,56 @@
+name: Verify
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run unit and HTTP tests
+        run: python tools/check.py
+      - name: Build static demo and verify offline builds
+        run: |
+          python tools/build_pages.py "${{ github.repository }}"
+          git diff --exit-code -- demo/
+      - name: Prepare browser tests
+        run: |
+          python -m pip install playwright python-docx openpyxl
+          python -m playwright install --with-deps chromium
+      - name: Check both products, handoff and client exports
+        run: python tools/browser_checks.py
+      - name: Package the single demo page
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'goldencat3/presales-studio'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'goldencat3/presales-studio'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - name: Publish demo
+        id: publish
+        uses: actions/deploy-pages@v4

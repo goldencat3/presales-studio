@@ -1,0 +1,32 @@
+{
+  "type": "fieldbrief-1",
+  "topic": "PAI 的在线部署能力",
+  "mode": "客户拜访",
+  "engine": "SDK 回放",
+  "fetched": "固定样本，无实际采集时间",
+  "raw": "{\"claim\": \"PAI 的 EAS 支持模型在线部署\", \"kind\": \"候选事实\", \"field\": \"PAI · 部署\", \"value\": \"EAS\", \"url\": \"https://help.aliyun.com/zh/pai/\", \"quote\": \"EAS模型在线部署\"}",
+  "cards": [
+    {
+      "title": "人工智能平台 PAI",
+      "url": "https://help.aliyun.com/zh/pai/",
+      "date": "未知",
+      "text": "涵盖DSW交互式建模、Designer拖拽式可视化建模、DLC分布式训练到EAS模型在线部署的全流程。",
+      "claim": "PAI 的 EAS 支持模型在线部署",
+      "kind": "候选事实",
+      "field": "PAI · 部署",
+      "value": "EAS",
+      "quote": "EAS模型在线部署",
+      "approved": false
+    }
+  ],
+  "invalid": [
+    "重复来源 https://help.aliyun.com/zh/pai/"
+  ],
+  "config": {
+    "RETRIEVER": "tavily",
+    "SMART_LLM": "openai:gpt-4o-mini",
+    "FAST_LLM": "openai:gpt-4o-mini",
+    "EMBEDDING": "openai:text-embedding-3-small",
+    "MAX_ITERATIONS": "2"
+  }
+}
